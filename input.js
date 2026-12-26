@@ -9,6 +9,7 @@ G.Input = (() => {
   let video, statusEl, faceModel, handModel, stream = null, loading = null, wanted = false;
   let lastVideoTime = -1, frame = 0, raw = { x: 0, y: 0 }, neutral = null, samples = [];
   let lastSeen = 0, luma = 128, lumaAt = 0;
+  const VIRTUAL = /virtual|fake|dummy|manycam|snap camera|xsplit/i;
 
   const status = t => { if (statusEl) statusEl.textContent = t; };
 
@@ -135,16 +136,21 @@ G.Input = (() => {
     const d = pctx.getImageData(0, 0, 32, 24).data;
     let sum = 0, max = 0;
     for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; sum += v; if (v > max) max = v; }
-    return { mean: sum / 768, max };
+    return { mean: sum / 768, max, pixels: d };
   }
-  // true when the picture stays pitch black for five seconds
-  function staysBlack() {
+  // true when three seconds pass without a live picture: pitch black, or a still image
+  // (a real sensor always flickers a little, a virtual camera's placeholder does not)
+  function looksDead() {
     return new Promise(done => {
       const from = performance.now();
+      let first = null;
       const check = () => {
         const b = brightness();
-        if (b.mean > 7 || b.max > 45) return done(false);
-        if (performance.now() - from > 5000) return done(true);
+        if (b.pixels && (b.mean > 7 || b.max > 45)) {
+          if (!first) first = b.pixels;
+          else if (b.pixels.some((v, i) => v !== first[i])) return done(false);
+        }
+        if (performance.now() - from > 3000) return done(true);
         setTimeout(check, 200);
       };
       check();
@@ -159,7 +165,7 @@ G.Input = (() => {
   }
 
   // The camera is asked for ONCE, then stays open for the whole session.
-  // returns 'ok', 'keyboard' (no camera at all, or only blackness), 'denied' or 'failed'
+  // returns 'ok', 'keyboard' (no usable camera), 'denied' or 'failed'
   async function request() {
     video = video || document.getElementById('cam');
     statusEl = statusEl || document.getElementById('camStatus');
@@ -167,7 +173,15 @@ G.Input = (() => {
     try {
       if (!stream) {
         status('Starting camera…');
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+        const size = { width: { ideal: 640 }, height: { ideal: 480 } };
+        stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: 'user' }, size), audio: false });
+        // names are only readable after permission: swap a virtual camera for a real one
+        if (VIRTUAL.test(stream.getVideoTracks()[0].label)) {
+          const real = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && d.label && !VIRTUAL.test(d.label));
+          stream.getTracks().forEach(t => t.stop()); stream = null;
+          if (!real) { useKeyboard(); return 'keyboard'; }
+          stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ deviceId: { exact: real.deviceId } }, size), audio: false });
+        }
         // unplugged while playing: carry on with the arrow keys
         stream.getVideoTracks().forEach(t => t.addEventListener('ended', useKeyboard));
         video.srcObject = stream;
@@ -175,10 +189,11 @@ G.Input = (() => {
       }
     } catch (err) {
       console.warn(err);
-      if (err.name === 'NotFoundError' || err.name === 'OverconstrainedError') { useKeyboard(); return 'keyboard'; }
-      return 'denied';
+      // refused: keep them on the camera path so the game can ask again
+      if (err.name === 'NotAllowedError' || err.name === 'SecurityError') return 'denied';
+      useKeyboard(); return 'keyboard';   // missing, busy or broken camera
     }
-    if (await staysBlack()) { useKeyboard(); return 'keyboard'; }
+    if (await looksDead()) { useKeyboard(); return 'keyboard'; }
     try { status('Loading motion capture…'); await loadModels(); }
     catch (err) { console.warn(err); return 'failed'; }
     status('Look straight ahead…');
