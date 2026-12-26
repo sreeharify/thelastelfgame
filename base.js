@@ -74,12 +74,11 @@ G.Base = (() => {
       disc.rotation.x = -Math.PI / 2; disc.position.set(x, 0.07, z); env.add(disc);
       pads.push({ id, kind, x, z, canvas, tex, label, disc, model: null, cool: 0, level: -1 });
     });
-    // fences, crates of presents, a camp fire
+    // crates of presents, a camp fire
     for (const [x, z] of [[-9, 15], [-20, -16], [2, 14], [-18, 22]]) {
       W.mesh('box', 0x8a5a2c, 1.3, 1.2, 1.3, x, 0.6, z, env).rotation.y = x * 0.3;
       A.mesh('giftA', env, x, 1.2, z, 1.6);
     }
-    for (let x = -50; x <= 20; x += 3.5) for (const z of [-31.2, 31.2]) { W.mesh('box', 0x6a4028, 0.22, 1.1, 0.22, x, 0.55, z, env); W.mesh('box', 0x7c4d30, 3.5, 0.12, 0.1, x + 1.75, 0.8, z, env); }
     for (let i = 0; i < 4; i++) W.mesh('cyl', 0x4a2c1a, 0.14, 1.3, 0.14, -0.2, 0.15, 0, env).rotation.set(Math.PI / 2, 0, i * 0.8);
     W.glow(0xff7a20, 3.5, env, -0.2, 0.9, 0); W.glow(0xffd060, 1.6, env, -0.2, 0.6, 0);
     scene.add(env, santa);
@@ -177,30 +176,52 @@ G.Base = (() => {
       for (const [di, dj, cost] of NEAR) {
         const a = i + di, b = j + dj, n = b * GW + a;
         if (a < 0 || b < 0 || a >= GW || b >= GH || (solid[n] && dist[c] > 2.5)) continue;   // may step out of what the goal stands in
+        if (di && dj && !solid[c] && (solid[j * GW + a] || solid[b * GW + i])) continue;       // no cutting corners
         if (dist[c] + cost < dist[n] - 0.05) { dist[n] = dist[c] + cost; queue.push(n); }
       }
     }
     return dist;
   }
-  // direction to walk: straight if nothing is in the way, else along the path
+  // would a body of radius r bump into something on the straight line from a to b?
+  function blocked(ax, az, bx, bz, r) {
+    const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz || 1;
+    for (const [x, z, br] of blockers) {
+      const min = br + r;
+      if ((bx - x) ** 2 + (bz - z) ** 2 < min * min) continue;             // the goal itself is up against it
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+      if ((ax + dx * t - x) ** 2 + (az + dz * t - z) ** 2 < min * min) return true;
+    }
+    for (let k = 1, n = Math.ceil(Math.sqrt(len2)); k < n; k++) {
+      if (Math.abs(ax + dx * k / n - SHOP.x) < 4.8 + r && Math.abs(az + dz * k / n - SHOP.z) < 3.3 + r) return true;
+    }
+    return false;
+  }
+  // direction to walk: straight if nothing is in the way, else towards the furthest point of the path in sight
   const way = { x: 0, z: 0 };
-  function steer(from, goal, dist) {
+  function steer(from, goal, dist, r = 0.5) {
     const dx = goal.x - from.x, dz = goal.z - from.z, d = Math.hypot(dx, dz) || 1;
     way.x = dx / d; way.z = dz / d;
-    const c = cell(from.x, from.z);
-    if (c < 0 || !dist) return way;
-    let clear = true;
-    for (let k = 1; k < d - 2; k += 0.8) { const n = cell(from.x + way.x * k, from.z + way.z * k); if (n >= 0 && solid[n]) { clear = false; break; } }
-    if (clear) return way;
-    const i = c % GW, j = (c / GW) | 0;
-    let best = dist[c], bx = 0, bz = 0;
-    for (const [di, dj] of NEAR) {
-      const a = i + di, b = j + dj;
-      if (a < 0 || b < 0 || a >= GW || b >= GH) continue;
-      if (dist[b * GW + a] < best) { best = dist[b * GW + a]; bx = BOUNDS.x0 + a - from.x; bz = BOUNDS.z0 + b - from.z; }
+    let c = cell(from.x, from.z);
+    if (c < 0 || !dist || !blocked(from.x, from.z, goal.x, goal.z, r)) return way;
+    let tx = null, tz = null;
+    for (let step = 0; step < 7; step++) {
+      const i = c % GW, j = (c / GW) | 0;
+      let best = dist[c], next = -1;
+      for (const [di, dj] of NEAR) {
+        const a = i + di, b = j + dj, n = b * GW + a;
+        if (a < 0 || b < 0 || a >= GW || b >= GH || dist[n] >= best) continue;
+        if (di && dj && (solid[j * GW + a] || solid[b * GW + i])) continue;
+        best = dist[n]; next = n;
+      }
+      if (next < 0) break;
+      c = next;
+      const x = BOUNDS.x0 + c % GW, z = BOUNDS.z0 + ((c / GW) | 0);
+      if (tx !== null && blocked(from.x, from.z, x, z, r)) break;
+      tx = x; tz = z;
     }
-    const l = Math.hypot(bx, bz);
-    if (l > 0.01) { way.x = bx / l; way.z = bz / l; }
+    if (tx === null) return way;
+    const l = Math.hypot(tx - from.x, tz - from.z);
+    if (l > 0.01) { way.x = (tx - from.x) / l; way.z = (tz - from.z) / l; }
     return way;
   }
   // nothing walks through anything solid
@@ -317,7 +338,7 @@ G.Base = (() => {
       if (!p.disc.visible) continue;
       const d = info(p), on = Math.hypot(hero.position.x - p.x, hero.position.z - p.z) < 2.5;
       p.disc.material.color.setHex(on ? 0x55ff99 : 0xffd24a);
-      if (!on || save.coins <= 0 || payT > 0 || phase !== 'defend') continue;
+      if (!on || save.coins <= 0 || payT > 0 || (phase !== 'defend' && phase !== 'board')) continue;
       payT = 0.05;
       const cost = costOf(p, d.level), n = Math.min(save.coins, cost - d.paid, Math.ceil(cost / 30));
       for (let k = 0; k < Math.min(n, 3); k++) {
@@ -487,10 +508,23 @@ G.Base = (() => {
       const p = e.pos;
       const toSanta = Math.hypot(santa.position.x - p.x, santa.position.z - p.z), toHero = Math.hypot(hero.position.x - p.x, hero.position.z - p.z);
       const goal = toSanta < toHero ? santa.position : hero.position, d = Math.min(toSanta, toHero) || 0.01;
-      const reach = 1.1 + e.d.scale * 0.5, w = steer(p, goal, goal === santa.position ? toSantaField : toHeroField), tx = w.x, tz = w.z;
+      const reach = 1.1 + e.d.scale * 0.5, body = 0.3 + e.d.scale * 0.2;
+      const w = steer(p, goal, goal === santa.position ? toSantaField : toHeroField, body);
+      let tx = w.x, tz = w.z;
+      // still caught on a corner? slide sideways for a moment, then try again
+      if (!e.was) { e.was = { x: p.x, z: p.z }; e.watch = 0; e.detour = 0; }
+      if ((e.watch += dt) > 0.8) {
+        if (d > reach * 1.6 && Math.hypot(p.x - e.was.x, p.z - e.was.z) < e.speed * 0.2) { e.detour = 0.8; e.side = -e.side; }
+        e.watch = 0; e.was.x = p.x; e.was.z = p.z;
+      }
+      if (e.detour > 0) {
+        e.detour -= dt;
+        const x = tx * 0.25 - tz * e.side, z = tz * 0.25 + tx * e.side, l = Math.hypot(x, z) || 1;
+        tx = x / l; tz = z / l;
+      }
       if (d > reach * 0.8) {
         p.x += tx * e.speed * dt; p.z += tz * e.speed * dt;
-        pushOut(p, 0.3 + e.d.scale * 0.2);
+        pushOut(p, body);
         if (dodgeShop(p, 0.5)) { p.x += -tz * e.side * e.speed * dt * 1.5; p.z += tx * e.side * e.speed * dt * 1.5; }
         e.phase += dt * e.speed * (e.type === 'grimdall' ? 3.6 : 2.6);
       }
@@ -617,6 +651,7 @@ G.Base = (() => {
       pathLine(hero.position, V(SLED.x + 3, 0, SLED.z), 0x55ffb0);
       line.material.opacity = 0.75;
       G.Turret.seatSanta();
+      updateDefences(dt);                       // shells already in the air still land
       if (hero.position.distanceTo(V(SLED.x + 3, 0, SLED.z)) < 3.5) { phase = 'go'; Snd.loop('run', false); }
     }
     if (phase !== 'board') line.material.opacity = 0.35;

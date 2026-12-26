@@ -129,7 +129,7 @@ button.place.sel{transform:translate(-50%,-50%) scale(1.14);z-index:2}
 button.place.off{background:#26344e;box-shadow:0 4px 0 #131c2d;cursor:default;opacity:.65}
 
 /* ---------- storybook ---------- */
-#story{position:fixed;inset:0;background:radial-gradient(#241a12,#07050a 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;perspective:2200px;transition:opacity .9s}
+#story{z-index:20;position:fixed;inset:0;background:radial-gradient(#241a12,#07050a 75%);display:flex;flex-direction:column;align-items:center;justify-content:center;perspective:2200px;transition:opacity .9s}
 #story.closing{opacity:0}
 #book{position:relative;width:min(92vw,150vh);aspect-ratio:16/9;transform-style:preserve-3d;box-shadow:0 30px 80px #000,0 0 0 10px #3a2414,0 0 0 13px #c9a35a;animation:openBook .8s ease-out}
 @keyframes openBook{from{transform:scale(.85) rotateX(18deg);opacity:0}}
@@ -351,3 +351,10 @@ button.level .new{position:absolute;right:6px;top:6px;background:#ffd24a;color:#
 .quests{grid-template-columns:1fr 1fr 1fr;gap:6px}
 .quest{padding:6px 9px}
 .card.wide h1{font-size:clamp(24px,5vh,40px);margin:4px 0}
+
+/* messages sit small and faint at the top, clear of hearts, score and progress */
+#toast{top:74px;font-size:12px;padding:6px 14px;border-width:1px;background:rgba(10,18,36,.55);max-width:46vw;overflow:hidden;text-overflow:ellipsis;letter-spacing:.5px}
+#toast.show{opacity:.78}
+body:has(#boss:not(.hidden)) #toast{top:150px}
+@media (max-height:520px){#toast{top:46px;font-size:10px;padding:4px 10px}body:has(#boss:not(.hidden)) #toast{top:96px}}
+#black{z-index:12}

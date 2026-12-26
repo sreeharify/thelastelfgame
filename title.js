@@ -93,6 +93,7 @@ G.Title = (() => {
   function turn() {
     if (turning) return;
     if (page >= PAGES - 1) {
+      $('black').classList.add('show'); $('blackText').innerHTML = '';     // the last page fades into pitch black
       $('story').classList.add('closing');
       const done = finished; finished = null;
       if (done) setTimeout(() => { $('story').classList.add('hidden'); done(); }, 900);

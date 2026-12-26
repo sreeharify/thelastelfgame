@@ -258,7 +258,7 @@ G.Game = (() => {
   function pickRegion(r) { g.region = r.id; g.level = G.REGIONS.indexOf(r) + 1; }
 
   // how much road lies between you and the city
-  const chaseFrom = () => Math.max(Track.marks.start + 90, Track.marks.city - (quick() ? 700 : 1000));
+  const chaseFrom = () => Math.max(Track.marks.start + 90, Track.marks.city - (quick() ? 420 : 620));
 
   function afterBase() {
     write('score', Math.floor(g.score));
@@ -377,7 +377,8 @@ G.Game = (() => {
       title: '📷<br>TURN ON CAMERA',
       text: '💡 Sit in a well-lit room with your face clearly visible.\nHead aims 🙂  Closing your hand throws bombs ✊\nYou can\'t play without it. Nothing is recorded.',
       stats: problem || 'Press <b>ALLOW</b> in your browser',
-      buttons: problem ? [['TRY AGAIN', askCamera]] : [['WAITING…', () => {}, { off: true }]]
+      buttons: !problem ? [['WAITING…', () => {}, { off: true }]]
+        : [['TRY AGAIN', askCamera]].concat(window.self !== window.top ? [['OPEN IN NEW TAB', () => window.open(location.href, '_blank')]] : [])
     });
   }
   const passGate = () => { if (!atGate) return; atGate = false; title(); };

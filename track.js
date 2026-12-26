@@ -36,7 +36,7 @@ G.Track = (() => {
       }
     }
     run(60);
-    wild(320);
+    wild(170);
     bend(-h, 30, true); run(105, 0, true);
     const centre = pts.length;                 // your base sits here
     run(125, 0, true);

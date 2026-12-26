@@ -4,6 +4,31 @@ G.Models = (() => {
 
   const A = G.Assets;
 
+  // ---------- black gunmetal, rounded ----------
+  const BLACK = 0x22242a, DARK = 0x101115, EDGE = 0x5c636f, BRASS = 0xc9952c;
+  const gunMats = {};
+  const gunMat = (color, metal = 0.55, rough = 0.36) => gunMats[color] || (gunMats[color] = new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, emissive: new THREE.Color(color).multiplyScalar(0.22) }));
+  function add(parent, geo, color, x = 0, y = 0, z = 0) {
+    const m = new T.Mesh(geo, gunMat(color)); m.position.set(x, y, z); parent.add(m); return m;
+  }
+  // a tube lying along the barrel (z), with softened ends
+  function tube(parent, r, len, color, x = 0, y = 0, z = 0, n = 18) {
+    const b = Math.min(r * 0.3, len * 0.2);
+    const pts = [[0.001, -len / 2], [r - b, -len / 2], [r, -len / 2 + b], [r, len / 2 - b], [r - b, len / 2], [0.001, len / 2]].map(p => new T.Vector2(p[0], p[1]));
+    const g = new T.LatheGeometry(pts, n); g.rotateX(Math.PI / 2);
+    return add(parent, g, color, x, y, z);
+  }
+  // a box with every edge rounded off
+  function soft(parent, w, h, d, color, x = 0, y = 0, z = 0, r = 0.03) {
+    r = Math.min(r, w / 2.2, h / 2.2, d / 2.2);
+    const s = new T.Shape(), a = w / 2 - r, c = h / 2 - r;
+    s.moveTo(-a, -h / 2 + r); s.absarc(a, -c, 0.0001, -Math.PI / 2, 0); s.absarc(a, c, 0.0001, 0, Math.PI / 2);
+    s.absarc(-a, c, 0.0001, Math.PI / 2, Math.PI); s.absarc(-a, -c, 0.0001, Math.PI, Math.PI * 1.5);
+    const g = new T.ExtrudeGeometry(s, { depth: d - 2 * r, bevelEnabled: true, bevelSize: r, bevelThickness: r, bevelSegments: 3, curveSegments: 4 });
+    g.translate(0, 0, -(d - 2 * r) / 2);
+    return add(parent, g, color, x, y, z);
+  }
+
   // You: the elf commander (stage 1).
   function commander() {
     const g = new T.Group(), limbs = [], hero = G.DATA.hero.parts;
@@ -14,19 +39,21 @@ G.Models = (() => {
     };
     part(hero.torso, g);
     for (const n of ['armL', 'legL', 'armR', 'legR']) limbs.push(part(hero[n], g));
-    const steel = { metalness: 0.8, roughness: 0.35 }, gun = new T.Group();
-    gun.position.set(0, 1.33, 0.5); g.add(gun);
-    mesh('box', 0x39414f, 0.2, 0.19, 0.55, 0, 0, 0, gun, steel);             // receiver
-    mesh('box', 0x6a4028, 0.13, 0.15, 0.26, 0, -0.03, -0.38, gun);           // stock
-    mesh('box', 0x2f4a33, 0.17, 0.13, 0.3, 0, -0.02, 0.4, gun);              // handguard
-    mesh('cyl', 0x161a22, 0.045, 0.45, 0.045, 0, 0.02, 0.72, gun, steel).rotation.x = Math.PI / 2;
-    for (let i = 0; i < 3; i++) mesh('cyl', i % 2 ? 0xffffff : 0xc4161c, 0.062, 0.07, 0.062, 0, 0.02, 0.56 + i * 0.07, gun).rotation.x = Math.PI / 2;
-    mesh('box', 0x8a6a22, 0.1, 0.26, 0.14, 0, -0.2, 0.1, gun, steel).rotation.x = 0.25;   // magazine
-    mesh('box', 0x161a22, 0.08, 0.16, 0.09, 0, -0.14, -0.16, gun).rotation.x = -0.3;      // grip
-    mesh('cyl', 0x161a22, 0.05, 0.26, 0.05, 0, 0.15, 0.02, gun, steel).rotation.x = Math.PI / 2;   // scope
-    mesh('sphere', 0x55e0ff, 0.035, 0.035, 0.02, 0, 0.15, 0.16, gun, { emissive: 0x2090c0 });
-    for (const s of [-1, 1]) mesh('sphere', 0x1f8a43, 0.09, 0.09, 0.09, s * 0.08, -0.1, s > 0 ? 0.34 : -0.14, gun);  // hands
-    const flash = glow(0xffc24a, 0.7, gun, 0, 0.02, 1.02); flash.visible = false;
+    const gun = new T.Group();
+    gun.position.set(0, 1.19, 0.47); g.add(gun);
+    soft(gun, 0.15, 0.17, 0.46, BLACK, 0, 0, 0, 0.05);                              // receiver
+    soft(gun, 0.09, 0.14, 0.26, DARK, 0, -0.02, -0.33, 0.04);                       // stock
+    tube(gun, 0.068, 0.3, BLACK, 0, 0.005, 0.37);                                   // handguard
+    for (let i = 0; i < 4; i++) add(gun, new T.TorusGeometry(0.068, 0.008, 6, 18), EDGE, 0, 0.005, 0.27 + i * 0.065);
+    tube(gun, 0.032, 0.36, EDGE, 0, 0.01, 0.68);                                    // barrel
+    tube(gun, 0.046, 0.09, DARK, 0, 0.01, 0.88);                                    // muzzle
+    const mag = soft(gun, 0.07, 0.24, 0.11, DARK, 0, -0.18, 0.1, 0.03); mag.rotation.x = 0.28;
+    soft(gun, 0.065, 0.15, 0.08, DARK, 0, -0.13, -0.14, 0.03).rotation.x = -0.3;    // grip
+    tube(gun, 0.045, 0.24, BLACK, 0, 0.14, 0.02);                                   // scope
+    for (const z of [-0.06, 0.1]) soft(gun, 0.035, 0.06, 0.035, EDGE, 0, 0.1, z, 0.01);
+    mesh('sphere', 0x55e0ff, 0.034, 0.034, 0.012, 0, 0.14, 0.145, gun, { emissive: 0x2090c0 });
+    add(gun, new T.TorusGeometry(0.035, 0.008, 6, 14, Math.PI), EDGE, 0, -0.085, -0.05).rotation.set(Math.PI, Math.PI / 2, 0);   // trigger guard
+    const flash = glow(0xffc24a, 0.7, gun, 0, 0.01, 0.98); flash.visible = false;
     g.scale.setScalar(1.3);
     g.userData = { limbs, gun, flash };
     holdGun(g, 0);
@@ -36,7 +63,7 @@ G.Models = (() => {
   function holdGun(g, kick) {
     const u = g.userData, [armL, , armR] = u.limbs;
     armL.rotation.set(-1.25 + kick * 0.12, 0, 0.34); armR.rotation.set(-1.2 + kick * 0.12, 0, -0.34);
-    u.gun.position.z = 0.5 - kick * 0.11;
+    u.gun.position.z = 0.47 - kick * 0.11;
     u.gun.rotation.x = -kick * 0.09;
     u.flash.visible = kick > 0.65;
     if (u.flash.visible) u.flash.material.rotation = Math.random() * 6;
@@ -145,6 +172,46 @@ G.Models = (() => {
     return g;
   }
 
+  // the screen in the dashboard where you set the route
+  function autodrive(parent) {
+    const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
+    const tex = new T.CanvasTexture(canvas); tex.encoding = T.sRGBEncoding; tex.anisotropy = 4;
+    const unit = new T.Group(); unit.position.set(0.2, 1.8, -0.9); unit.rotation.x = -0.22; parent.add(unit);
+    soft(unit, 0.82, 0.54, 0.07, DARK, 0, 0, -0.04, 0.025);
+    soft(unit, 0.08, 0.2, 0.05, BLACK, 0, -0.33, -0.06, 0.015);
+    const face = new T.Mesh(new T.PlaneGeometry(0.76, 0.475), new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
+    unit.add(face);
+    let drawn = -1;
+    function draw(phase) {                         // 0 search · 1 route · 2 autodrive on · 3 go
+      if (phase === drawn) return;
+      drawn = phase;
+      const x = canvas.getContext('2d');
+      x.fillStyle = '#081a2c'; x.fillRect(0, 0, 640, 400);
+      x.fillStyle = '#6fd6ff'; x.font = 'bold 30px Arial'; x.textAlign = 'left'; x.fillText('❄ ELF-DRIVE', 26, 44);
+      x.fillStyle = '#55ff99'; x.beginPath(); x.arc(610, 34, 9, 0, 7); x.fill();
+      x.fillStyle = '#10334e'; x.fillRect(20, 62, 600, 150);
+      x.strokeStyle = '#1d4a6c'; x.lineWidth = 2;
+      for (let i = 1; i < 12; i++) { x.beginPath(); x.moveTo(20 + i * 50, 62); x.lineTo(20 + i * 50, 212); x.stroke(); }
+      x.fillStyle = '#55ff99'; x.beginPath(); x.moveTo(60, 122); x.lineTo(90, 140); x.lineTo(60, 158); x.fill();
+      if (phase) {
+        x.strokeStyle = '#4fd1ff'; x.lineWidth = 8; x.beginPath(); x.moveTo(96, 140); x.bezierCurveTo(240, 80, 380, 200, 556, 130); x.stroke();
+        x.fillStyle = '#ff5048'; x.beginPath(); x.arc(562, 126, 17, 0, 7); x.fill();
+      }
+      const row = (y, label, value, color) => {
+        x.fillStyle = '#132a44'; x.fillRect(20, y, 600, 56);
+        x.fillStyle = '#8fa8c8'; x.font = '22px Arial'; x.textAlign = 'left'; x.fillText(label, 38, y + 36);
+        x.fillStyle = color; x.font = 'bold 28px Arial'; x.textAlign = 'right'; x.fillText(value, 600, y + 38);
+      };
+      row(224, 'DESTINATION', phase ? 'NORTH POLE BASE' : 'search…', phase ? '#ffd24a' : '#66809c');
+      row(286, 'AUTODRIVE', phase >= 2 ? 'ON' : 'OFF', phase >= 2 ? '#55ff99' : '#ff8080');
+      if (phase === 3) { x.fillStyle = '#22b35a'; x.fillRect(20, 348, 600, 44); x.fillStyle = '#fff'; x.font = 'bold 30px Arial'; x.textAlign = 'center'; x.fillText('G O !', 320, 381); }
+      tex.needsUpdate = true;
+    }
+    draw(1);
+    unit.visible = false;
+    return { unit, draw };
+  }
+
   // Open-top jeep facing -Z.
   function car() {
     const g = new T.Group(), paint = 0x2f4a33, dark = 0x15171b, metal = { metalness: 0.6, roughness: 0.4 };
@@ -181,18 +248,13 @@ G.Models = (() => {
     for (let i = 0; i < 3; i++) {
       const c = mesh('cyl', 0x071018, 0.11, 0.03, 0.11, -0.72 + i * 0.27, 1.52, -0.84, g, { emissive: 0x1a6f8f }); c.rotation.x = 1.2;
     }
-    mesh('box', 0x0a2030, 0.45, 0.22, 0.05, 0.35, 1.5, -0.83, g, { emissive: 0x0f4a63 });
     // steering wheel with your elf hands
     const wheel = new T.Group(); wheel.position.set(-0.45, 1.52, -0.62); wheel.rotation.x = -0.45; g.add(wheel);
     const spin = new T.Group(); wheel.add(spin);
     spin.add(new T.Mesh(new T.TorusGeometry(0.33, 0.042, 10, 30), G.World.mat(dark)));
     mesh('box', dark, 0.62, 0.05, 0.04, 0, 0, 0, spin);
-    for (const s of [-1, 1]) {
-      mesh('sphere', 0x1f8a43, 0.085, 0.085, 0.085, s * 0.31, 0.08, 0.04, spin);
-      const arm = mesh('cyl', 0x1f8a43, 0.065, 0.6, 0.065, s * 0.36, -0.12, 0.29, spin); arm.rotation.set(1.0, 0, s * 0.2);
-      mesh('cyl', 0xffffff, 0.08, 0.07, 0.08, s * 0.32, 0.02, 0.09, spin).rotation.x = 1.0;
-    }
     g.userData.wheel = spin;
+    g.userData.screen = autodrive(g);
     // holiday decorations
     A.mesh('nutcracker', g, 0.82, 1.52, -1.08, 0.38);
     A.mesh('wreath', g, 0, 0.78, -2.86, 0.95).rotation.y = Math.PI;
@@ -204,46 +266,64 @@ G.Models = (() => {
     return g;
   }
 
-  // First person machine gun, attached to the camera.
+  // First person minigun, attached to the camera.
   function gun() {
-    const g = new T.Group(), steel = { metalness: 0.85, roughness: 0.32 };
-    const barrel = new T.Group(); g.add(barrel);
-    for (let i = 0; i < 4; i++) {
-      const a = i / 4 * Math.PI * 2;
-      const b = mesh('cyl', 0x454c58, 0.035, 1.1, 0.035, Math.cos(a) * 0.07, Math.sin(a) * 0.07, -0.75, barrel, steel); b.rotation.x = Math.PI / 2;
+    const g = new T.Group(), barrel = new T.Group(); g.add(barrel);
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2, x = Math.cos(a) * 0.072, y = Math.sin(a) * 0.072;
+      tube(barrel, 0.022, 0.82, BLACK, x, y, -0.79, 12);
+      tube(barrel, 0.029, 0.08, DARK, x, y, -1.19, 12);                              // muzzles
+      add(barrel, new T.CircleGeometry(0.012, 10), 0x000000, x, y, -1.232).rotation.y = Math.PI;
     }
-    const ring = mesh('cyl', 0x2a2f38, 0.13, 0.08, 0.13, 0, 0, -1.2, barrel, steel); ring.rotation.x = Math.PI / 2;
-    mesh('box', 0x2f4a33, 0.32, 0.24, 0.6, 0, -0.02, 0, g, steel);
-    mesh('box', 0x8a6a22, 0.18, 0.2, 0.3, -0.27, -0.08, 0, g, steel);
+    tube(barrel, 0.026, 0.9, EDGE, 0, 0, -0.77, 12);                                 // spindle
+    for (const [z, len] of [[-1.08, 0.035], [-0.78, 0.028], [-0.45, 0.06]]) {
+      tube(barrel, 0.106, len, BLACK, 0, 0, z, 24);
+      add(barrel, new T.TorusGeometry(0.106, 0.006, 8, 30), EDGE, 0, 0, z - len / 2);
+    }
+    // motor housing and receiver
+    tube(g, 0.142, 0.2, BLACK, 0, 0, -0.31, 28);
+    for (let i = 0; i < 3; i++) add(g, new T.TorusGeometry(0.143, 0.007, 8, 32), EDGE, 0, 0, -0.37 + i * 0.06);
+    soft(g, 0.27, 0.22, 0.46, BLACK, 0, -0.015, 0.0, 0.08);
+    tube(g, 0.085, 0.3, DARK, 0.1, 0.075, -0.06, 20);                                // drive motor
+    for (let i = 0; i < 5; i++) add(g, new T.TorusGeometry(0.086, 0.005, 6, 24), EDGE, 0.1, 0.075, -0.17 + i * 0.055);
     for (const s of [-1, 1]) {
-      mesh('box', 0x16181d, 0.06, 0.26, 0.08, s * 0.18, -0.08, 0.36, g);
-      mesh('sphere', 0x1f8a43, 0.085, 0.085, 0.085, s * 0.19, -0.1, 0.4, g);
-      const arm = mesh('cyl', 0x1f8a43, 0.07, 0.6, 0.07, s * 0.3, -0.24, 0.62, g); arm.rotation.set(1.2, 0, s * 0.45);
+      for (let i = 0; i < 4; i++) soft(g, 0.006, 0.09, 0.022, 0x000000, s * 0.137, -0.02, -0.1 + i * 0.06, 0.002);     // vents
+      for (const [y, z] of [[0.06, -0.19], [-0.09, -0.19], [0.06, 0.18], [-0.09, 0.18]]) tube(g, 0.012, 0.012, EDGE, s * 0.138, y, z, 10).rotation.y = Math.PI / 2;   // bolts
     }
-    for (let i = 0; i < 3; i++) mesh('cyl', i % 2 ? 0xffffff : 0xc4161c, 0.118, 0.06, 0.118, 0, 0, -0.42 - i * 0.065, g).rotation.x = Math.PI / 2;   // candy sleeve
-    const sight = new T.Mesh(new T.TorusGeometry(0.05, 0.008, 8, 20), G.World.mat(0x161a22)); sight.position.set(0, 0.2, -0.2); g.add(sight);
-    mesh('box', 0x161a22, 0.016, 0.08, 0.016, 0, 0.13, -0.2, g);
-    mesh('sphere', 0xff3020, 0.01, 0.01, 0.01, 0, 0.2, -0.2, g, { emissive: 0xff2010, emissiveIntensity: 2 });
-    for (let i = 0; i < 9; i++) mesh('box', 0xd8a830, 0.035, 0.075, 0.035, -0.19 - i * 0.012, -0.12 - i * 0.028, 0.02 + i * 0.006, g, steel).rotation.z = 0.5;   // ammo belt
+    // carry rail and sights
+    soft(g, 0.06, 0.035, 0.5, DARK, -0.02, 0.135, -0.05, 0.012);
+    for (let i = 0; i < 9; i++) soft(g, 0.07, 0.014, 0.022, EDGE, -0.02, 0.156, -0.26 + i * 0.05, 0.005);
+    add(g, new T.TorusGeometry(0.038, 0.009, 8, 22), BLACK, -0.02, 0.215, -0.24);
+    soft(g, 0.014, 0.05, 0.018, BLACK, -0.02, 0.17, -0.24, 0.004);
+    mesh('sphere', 0xff3020, 0.007, 0.007, 0.007, -0.02, 0.215, -0.24, g, { emissive: 0xff2010, emissiveIntensity: 2 });
+    // ammunition drum and belt
+    tube(g, 0.115, 0.17, BLACK, -0.27, -0.14, 0.05, 26);
+    for (const z of [-0.04, 0.14]) add(g, new T.TorusGeometry(0.1, 0.01, 8, 28), EDGE, -0.27, -0.14, z);
+    for (let i = 0; i < 9; i++) {
+      const k = i / 8, x = -0.27 + k * 0.14, y = -0.03 + Math.sin(k * Math.PI) * 0.035 - k * 0.01;
+      tube(g, 0.013, 0.075, BRASS, x, y, 0.02 + k * 0.01, 8);
+      tube(g, 0.007, 0.03, 0x8a4a20, x, y, -0.035 + k * 0.01, 8);
+    }
+    // grips and your hands: round fingers wrapped round the handles
     for (const s of [-1, 1]) {
-      for (let i = 0; i < 4; i++) mesh('box', 0x10130f, 0.008, 0.11, 0.03, s * 0.163, 0, -0.2 + i * 0.09, g);      // vents
-      for (let i = 0; i < 4; i++) mesh('sphere', 0x2aa552, 0.028, 0.028, 0.04, s * (0.14 + i * 0.001), -0.045 - i * 0.033, 0.35, g);   // fingers
-      mesh('cyl', 0xffffff, 0.084, 0.07, 0.084, s * 0.23, -0.16, 0.48, g).rotation.set(1.2, 0, s * 0.45);          // cuffs
+      tube(g, 0.024, 0.17, DARK, s * 0.17, -0.1, 0.33).rotation.x = Math.PI / 2;
+      soft(g, 0.06, 0.03, 0.13, BLACK, s * 0.14, -0.03, 0.27, 0.012);
+      const hand = new T.Group(); hand.position.set(s * 0.17, -0.11, 0.34); g.add(hand);
+      const skin = G.World.mat(0x2aa04e);
+      const blob = (x, y, z, sx, sy, sz) => { const m = new T.Mesh(new T.SphereGeometry(1, 14, 10), skin); m.position.set(x, y, z); m.scale.set(sx, sy, sz); hand.add(m); };
+      blob(s * 0.028, -0.005, 0.02, 0.045, 0.062, 0.058);                             // palm
+      for (let i = 0; i < 4; i++) { const t = new T.Mesh(new T.TorusGeometry(0.036, 0.0145, 8, 14, Math.PI * 1.35), skin); t.position.set(0, 0.04 - i * 0.028, -0.004); t.rotation.set(Math.PI / 2, 0, s > 0 ? -2.1 : 1.0); hand.add(t); }
+      blob(-s * 0.028, 0.052, 0.018, 0.017, 0.017, 0.035);                            // thumb
+      const sleeve = new T.Mesh(new T.CylinderGeometry(0.052, 0.078, 0.5, 16), G.World.mat(0x1d7c3c));
+      sleeve.position.set(s * 0.11, -0.13, 0.25); sleeve.rotation.set(1.2, 0, s * 0.45); hand.add(sleeve);
+      const cuff = new T.Mesh(new T.TorusGeometry(0.056, 0.022, 10, 20), G.World.mat(0xf2f5ff));
+      cuff.position.set(s * 0.045, -0.04, 0.085); cuff.rotation.set(-0.45, s * 0.35, 0); hand.add(cuff);
     }
-    mesh('box', 0x39414f, 0.2, 0.05, 0.46, 0, 0.125, 0.03, g, steel);
     const gold = new T.Group(); gold.visible = false; g.add(gold);
-    const shine = { metalness: 1, roughness: 0.25, emissive: 0x4a3000 };
-    mesh('box', 0xffc93c, 0.33, 0.07, 0.62, 0, 0.085, 0, gold, shine);
-    for (const s of [-1, 1]) mesh('box', 0xffc93c, 0.012, 0.05, 0.6, s * 0.168, -0.09, 0, gold, shine);
-    const flash = glow(0xffc24a, 0.45, g, 0, 0, -1.4); flash.visible = false;
-    // lit a little from within, so its details show at night
-    g.traverse(o => {
-      o.castShadow = false;
-      if (!o.isMesh || !o.material.isMeshStandardMaterial) return;
-      const m = o.material = o.material.clone();
-      m.metalness = Math.min(m.metalness, 0.45);
-      if (m.emissive.getHex() === 0) m.emissive.copy(m.color).multiplyScalar(0.28);
-    });
+    for (const z of [-0.41, -0.22]) add(gold, new T.TorusGeometry(0.146, 0.014, 10, 32), 0xffc93c, 0, 0, z);
+    soft(gold, 0.18, 0.025, 0.4, 0xffc93c, 0, 0.098, 0.02, 0.01);
+    const flash = glow(0xffc24a, 0.45, g, 0, 0, -1.28); flash.visible = false;
+    g.traverse(o => { o.castShadow = false; });
     g.userData = { barrel, flash, gold };
     return g;
   }

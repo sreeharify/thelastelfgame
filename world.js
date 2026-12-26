@@ -7,11 +7,17 @@ G.World = (() => {
 
   // Full quality, unless the game really cannot keep 20 frames a second.
   const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true, powerPreference: 'high-performance' });
-  const sharpest = Math.min(devicePixelRatio, 1.25);
+  const sharpest = Math.min(devicePixelRatio, document.body.classList.contains('mobile') ? 1 : 1.25);
   let low = 0, frames = 0, since = 0;
   renderer.setPixelRatio(sharpest);
   renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true;
+  let lost = 0;
+  renderer.domElement.addEventListener('webglcontextlost', e => {
+    e.preventDefault();                                   // ask the browser to give it back
+    lost = setTimeout(() => location.reload(), 4000);      // progress is saved, so starting over is safe
+  });
+  renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(lost));
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.outputEncoding = T.sRGBEncoding;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -54,7 +60,7 @@ G.World = (() => {
   const mat = (color, o = {}) => {
     const key = color + JSON.stringify(o);
     return mats[key] || (mats[key] = o.metalness ? new T.MeshStandardMaterial(Object.assign({ color, roughness: 0.75 }, o))
-      : new T.MeshLambertMaterial(Object.assign({ color }, o, { roughness: undefined })));
+      : new T.MeshLambertMaterial(Object.assign({ color }, o)));
   };
   const geo = {
     box: new T.BoxGeometry(1, 1, 1), sphere: new T.SphereGeometry(1, 14, 10),

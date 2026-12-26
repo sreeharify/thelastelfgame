@@ -66,7 +66,7 @@ G.Cine = (() => {
   }
 
   const phone = v => $('phone').classList.toggle('show', v);
-  const dash = v => $('dash').classList.toggle('show', v);
+  const dash = v => { const s = G.Turret.car.userData.screen; if (s) s.unit.visible = v; };
   const black = (v, text = '') => { $('black').classList.toggle('show', v); if (v) $('blackText').innerHTML = text; };
 
   // ---------- the porch you start on ----------
@@ -169,24 +169,26 @@ G.Cine = (() => {
           circle(dt);
         },
         exit() { Snd.loop('run', false); Snd.play('jump'); } },
-      { time: 6.5, sub: 'SURROUNDED!',
+      { time: 5.5, sub: 'SURROUNDED!',
         frame(tm, k, dt, want) {
           circle(dt);
           const c = jeepSeat(), a = Track.at(jeepS).h;
-          const sweep = Math.sin(tm * 1.15) * 2.6;                    // looking around in panic
-          want.pos.copy(c); want.look.set(c.x + Math.sin(a + sweep) * 10, c.y - 1.3, c.z - Math.cos(a + sweep) * 10);
+          const turn = smooth(k) * Math.PI * 2;                       // one look all the way round
+          want.pos.copy(c); want.look.set(c.x + Math.sin(a + turn) * 10, c.y - 1.3, c.z - Math.cos(a + turn) * 10);
           want.fov = 74;
-          handheld(want, 0.12);
+          handheld(want, 0.04);
         } },
       { time: 6,
-        enter() { dash(true); $('dash').className = 'show'; Snd.play('screen_beep'); },
+        enter() { dash(true); G.Turret.car.userData.screen.draw(0); Snd.play('screen_beep'); },
         frame(tm, k, dt, want) {
           circle(dt);
-          const c = jeepSeat(), f = Track.at(jeepS + 8).pos;
-          want.pos.copy(c); want.look.set(f.x, f.y + 0.5, f.z); want.fov = 66;
-          handheld(want, 0.03);
+          // sit in the driver's seat and look down at the screen in the dashboard
+          const car = G.Turret.car; car.updateMatrixWorld();
+          car.localToWorld(want.pos.set(0.05, 2.22, 0.22));
+          car.localToWorld(want.look.set(0.2, 1.76, -0.9)); want.roll = 0; want.fov = 56;
+          handheld(want, 0.006);
           const phase = tm > 3.8 ? 3 : tm > 2.4 ? 2 : tm > 1.1 ? 1 : 0;
-          if ($('dash').dataset.phase !== String(phase)) { $('dash').dataset.phase = phase; if (phase) Snd.play('screen_beep'); }
+          if (phase !== this.phase) { this.phase = phase; car.userData.screen.draw(phase); if (phase) Snd.play('screen_beep'); }
         },
         exit() { dash(false); Snd.play('jump'); } },
       { time: 2.6, sub: 'TO THE GUN!',
@@ -251,7 +253,13 @@ G.Cine = (() => {
     }
   });
 
+  // a quick dip through black hides the jump to the end of the journey
+  function blink() {
+    const b = $('black'); $('blackText').innerHTML = ''; b.classList.add('show');
+    setTimeout(() => b.classList.remove('show'), 250);
+  }
   function arriveBase(done) {
+    blink();
     const k = Track.marks, santa = G.Base.santa;
     const wave = () => {
       santa.visible = true; M.animSanta(santa, { wave: true }, total);
@@ -264,6 +272,7 @@ G.Cine = (() => {
   }
 
   function arriveCity(name, done) {
+    blink();
     const k = Track.marks;
     let boom = 0;
     const shot = driveShot(k.city - 95, k.city, (tm, p, dt) => {
@@ -304,6 +313,7 @@ G.Cine = (() => {
 
   // coming down out of the sky onto your own base
   function landing(done) {
+    blink();
     const k = Track.marks;
     play([{ time: 10, outside: true, music: 'arrival', title: 'HOME', sub: 'Merry Christmas',
       frame(tm, p, dt, want) {

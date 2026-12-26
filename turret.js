@@ -15,7 +15,7 @@ G.Turret = (() => {
   let mode = 'idle', s = 0, speed = 0, alt = 0, turn = 0, phi = 0, phiGoal = 0, fireT = 0, done = false, settle = 0;
   let steps = [], index = 0, step = null, stepT = 0, spawnT = 0, barS = 0, lookAtBar = 0, pause = 0, tut = null;
   let extraT = 0, storm = 0, phiV = 0, kick = 0, heading = null, climb = 0, bob = 0;
-  let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, lastToast = 0, sledLift = 0, parked = false;
+  let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, clearT = 0, lastToast = 0, sledLift = 0, parked = false;
 
   const santa = () => G.Base.santa;
   const goal = () => mode === 'rush' ? Track.marks.park - 80 : Track.marks.city - 150;
@@ -97,7 +97,7 @@ G.Turret = (() => {
     mode = name; parked = false;
     const k = Track.marks, level = G.Game.state.level;
     s = mode === 'city' ? k.city : opts.from != null ? opts.from : k.start;
-    fp = 0; speed = 0; fireT = 0; done = false; settle = 0.8; sledLift = 0; pause = 0; lookAtBar = 0; index = 0; hitsTaken = 0;
+    fp = 0; speed = 0; fireT = 0; done = false; settle = 0.8; sledLift = 0; pause = 0; lookAtBar = 0; index = 0; hitsTaken = 0; clearT = 0;
     lastBomb = G.Game.state.t;
     car.userData.rollbar.forEach(m => m.visible = false);
     car.userData.wheel.rotation.z = 0;
@@ -629,7 +629,7 @@ G.Turret = (() => {
       } else if (index >= steps.length) {
         const left = goal() - s;
         want = Math.max(0, Math.min(mode === 'chase' ? 27 : 20, left * 0.6 + 5));   // road is clear: full speed
-        if (left < 1) done = true;
+        if (left < 1 || (clearT += dt) > 4) done = true;            // no long empty drive
       }
     } else if (mode === 'city' && type === 'swarm') {
       if (step.left > 0 && settle <= 0) {
@@ -656,7 +656,7 @@ G.Turret = (() => {
       const cap = index >= steps.length ? 1 : (index + 0.92) / steps.length;
       fp = Math.min(cap, fp + dt * (index >= steps.length ? 36 : 22) / curveLen);
       speed = 20;
-      if (fp >= 0.999) done = true;
+      if (fp >= 0.999 || (index >= steps.length && (clearT += dt) > 3)) done = true;
     }
 
     const lift = mode === 'chase' && type === 'front' && blocks.length ? 11 : 0;

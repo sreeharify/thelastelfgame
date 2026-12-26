@@ -1,0 +1,22 @@
+PUTTING THE GAME INSIDE ANOTHER PAGE
+
+1. Upload the file called  _headers  together with the game to Cloudflare Pages.
+   It lets any site frame the game and read its files (no CORS blocking).
+
+2. The camera only works if EVERY frame on the way down passes it on.
+   This is a browser rule; the game cannot do it for itself.
+
+   On the game jam page (frame around your launcher):
+   <iframe src="https://YOUR-LAUNCHER" allow="camera *; fullscreen *; autoplay *" allowfullscreen></iframe>
+
+   Inside your launcher (frame around the game):
+   <iframe src="https://YOUR-GAME.pages.dev" allow="camera *; fullscreen *; autoplay *" allowfullscreen></iframe>
+
+   If you frame the game directly on the jam page, use the second line there.
+
+3. If the jam site uses a "sandbox" attribute on its frame, it needs at least:
+   sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+
+4. If the jam site does not let you change its frame, the camera will be refused there.
+   The game then shows an OPEN IN NEW TAB button, where the camera works.
+   Ask the organisers whether their embed allows the camera BEFORE the deadline.
