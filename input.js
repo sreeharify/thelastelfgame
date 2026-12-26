@@ -1,13 +1,14 @@
-// Keyboard everywhere. Camera (head aim + fist bomb) ONLY while on the turret.
+// The camera is the controller: your head aims, your fist throws bombs.
+// Arrow keys / Space take over ONLY when there is no camera, or its picture stays black.
 G.Input = (() => {
   const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
   const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
-  const state = { x: 0, y: 0, face: false, fallback: false };
-  const keys = {};
-  const queue = { bomb: false, confirm: false, pause: false, summon: false, left: false, right: false };
-  let video, statusEl, faceModel, handModel, stream = null, loading = null, wanted = false, opening = false;
+  const state = { x: 0, y: 0, face: false, fallback: false, hand: '' };
+  const keys = {}, touch = { x: 0, y: 0 };
+  const queue = { bomb: false, confirm: false, pause: false, left: false, right: false };
+  let video, statusEl, faceModel, handModel, stream = null, loading = null, wanted = false;
   let lastVideoTime = -1, frame = 0, raw = { x: 0, y: 0 }, neutral = null, samples = [];
-  let lastSeen = 0;
+  let lastSeen = 0, luma = 128, lumaAt = 0;
 
   const status = t => { if (statusEl) statusEl.textContent = t; };
 
@@ -15,8 +16,7 @@ G.Input = (() => {
     keys[e.code] = true;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'KeyB' && state.fallback) queue.bomb = true;      // only if the camera fails
-    if (e.code === 'KeyE') queue.summon = true;
+    if (e.code === 'Space' && state.fallback) queue.bomb = true;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') queue.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') queue.right = true;
     if (e.code === 'Enter') { queue.confirm = true; e.preventDefault(); }
@@ -25,43 +25,151 @@ G.Input = (() => {
   });
   addEventListener('keyup', e => { keys[e.code] = false; if (e.code === 'Space') e.preventDefault(); });
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  const press = name => { queue[name] = true; };
 
   function recalibrate() { neutral = null; samples = []; }
 
-  async function loadModels() {
-    const vision = await import(VISION + '/vision_bundle.mjs');
-    const files = await vision.FilesetResolver.forVisionTasks(VISION + '/wasm');
-    const make = (Cls, path, extra) => Cls.createFromOptions(files, Object.assign(
-      { baseOptions: { modelAssetPath: MODELS + path, delegate: 'GPU' }, runningMode: 'VIDEO' }, extra));
-    faceModel = await make(vision.FaceLandmarker, 'face_landmarker/face_landmarker/float16/1/face_landmarker.task', { numFaces: 1 });
-    handModel = await make(vision.HandLandmarker, 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task', { numHands: 1 });
+  // computers without a graphics card run the tracking on the processor instead
+  function softwareOnly() {
+    try {
+      const gl = document.createElement('canvas').getContext('webgl');
+      const info = gl.getExtension('WEBGL_debug_renderer_info');
+      return /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    } catch (e) { return false; }
+  }
+
+  // Downloads a file and reports how much has arrived. Gives up if nothing arrives for 25 seconds.
+  async function download(url, onBytes) {
+    const stop = new AbortController();
+    let timer;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => stop.abort(), 25000); };
+    try {
+      alive();
+      const res = await fetch(url, { signal: stop.signal });
+      if (!res.ok) throw new Error(url + ' ' + res.status);
+      if (!res.body) { const all = new Uint8Array(await res.arrayBuffer()); onBytes(all.length); return all; }
+      const reader = res.body.getReader(), parts = [];
+      let size = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        alive(); parts.push(value); size += value.length; onBytes(size);
+      }
+      const all = new Uint8Array(size);
+      let at = 0;
+      for (const p of parts) { all.set(p, at); at += p.length; }
+      return all;
+    } finally { clearTimeout(timer); }
+  }
+  const within = (promise, seconds) => new Promise((ok, no) => {
+    const t = setTimeout(() => no(new Error('took too long')), seconds * 1000);
+    promise.then(v => { clearTimeout(t); ok(v); }, e => { clearTimeout(t); no(e); });
+  });
+
+  // report(step, share 0..1 of that step, note) keeps the loading screen honest
+  let report = () => {};
+  async function createModels() {
+    report('engine', 0);
+    const vision = await within(import(VISION + '/vision_bundle.mjs'), 45);
+    const files = await within(vision.FilesetResolver.forVisionTasks(VISION + '/wasm'), 45);
+    report('engine', 1);
+
+    const FACE = MODELS + 'face_landmarker/face_landmarker/float16/1/face_landmarker.task';
+    const HAND = MODELS + 'gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task';
+    // rough sizes in MB, only used to draw the bar
+    const got = [0, 0, 0], size = [9.5, 3.8, 8.4];
+    const count = i => bytes => {
+      got[i] = bytes / 1048576;
+      const share = got.reduce((s, v, k) => s + Math.min(v, size[k]), 0) / size.reduce((a, b) => a + b);
+      report('files', Math.min(0.99, share), (got[0] + got[1] + got[2]).toFixed(1) + ' MB received');
+    };
+    report('files', 0);
+    const [, face, hand] = await Promise.all([
+      // fetched ahead so the browser already has it; if this fails the engine fetches it itself
+      files.wasmBinaryPath ? download(files.wasmBinaryPath, count(0)).catch(() => null) : null,
+      download(FACE, count(1)),
+      download(HAND, count(2))
+    ]);
+    report('files', 1);
+
+    const make = async (Cls, data, extra) => {
+      const build = delegate => within(Cls.createFromOptions(files, Object.assign({ baseOptions: { modelAssetBuffer: data.slice(), delegate }, runningMode: 'VIDEO' }, extra)), 40);
+      if (softwareOnly()) return build('CPU');
+      try { return await build('GPU'); } catch (e) { console.warn(e); return build('CPU'); }
+    };
+    report('face', 0);
+    faceModel = await make(vision.FaceLandmarker, face, { numFaces: 1 });
+    report('face', 1);
+    // the gesture recogniser knows what a closed fist and an open palm look like
+    report('hand', 0);
+    handModel = await make(vision.GestureRecognizer, hand,
+      { numHands: 1, minHandDetectionConfidence: 0.45, minHandPresenceConfidence: 0.45, minTrackingConfidence: 0.45 });
+    report('hand', 1);
+  }
+  const loadModels = onProgress => {
+    if (onProgress) report = onProgress;
+    return loading || (loading = createModels().catch(e => { loading = null; throw e; }));
+  };
+
+  async function hasCamera() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); }
+    catch (e) { return true; }        // cannot tell: ask for it
+  }
+
+  const probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
+  const pctx = probe.getContext('2d', { willReadFrequently: true });
+  function brightness() {
+    if (video.readyState < 2) return { mean: 0, max: 0 };
+    pctx.drawImage(video, 0, 0, 32, 24);
+    const d = pctx.getImageData(0, 0, 32, 24).data;
+    let sum = 0, max = 0;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; sum += v; if (v > max) max = v; }
+    return { mean: sum / 768, max };
+  }
+  // true when the picture stays pitch black for five seconds
+  function staysBlack() {
+    return new Promise(done => {
+      const from = performance.now();
+      const check = () => {
+        const b = brightness();
+        if (b.mean > 7 || b.max > 45) return done(false);
+        if (performance.now() - from > 5000) return done(true);
+        setTimeout(check, 200);
+      };
+      check();
+    });
+  }
+  function useKeyboard() {
+    state.fallback = true;
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   }
 
   // The camera is asked for ONCE, then stays open for the whole session.
+  // returns 'ok', 'keyboard' (no camera at all, or only blackness), 'denied' or 'failed'
   async function request() {
     video = video || document.getElementById('cam');
     statusEl = statusEl || document.getElementById('camStatus');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'denied';
+    if (!stream && !(await hasCamera())) { useKeyboard(); return 'keyboard'; }
     try {
       if (!stream) {
         status('Starting camera…');
-        stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
         video.srcObject = stream;
         await video.play();
       }
-      status('Loading motion capture…');
-      loading = loading || loadModels();
-      await loading;
-      status('Look straight ahead…');
-      state.fallback = false;
-      return true;
     } catch (err) {
       console.warn(err);
-      loading = null;
-      status('Camera tracking failed');
-      return false;
+      if (err.name === 'NotFoundError' || err.name === 'OverconstrainedError') { useKeyboard(); return 'keyboard'; }
+      return 'denied';
     }
+    if (await staysBlack()) { useKeyboard(); return 'keyboard'; }
+    try { status('Loading motion capture…'); await loadModels(); }
+    catch (err) { console.warn(err); return 'failed'; }
+    status('Look straight ahead…');
+    state.fallback = false;
+    return 'ok';
   }
-  const useKeyboard = () => { state.fallback = true; };
 
   // tracking is only used while you are on the gun; the camera itself is left running
   function setTracking(on) {
@@ -82,29 +190,64 @@ G.Input = (() => {
     };
   }
 
-  // One bomb per fist: you must show an open hand (or take it away) before the next one.
+  // What the hand is doing: 'fist', 'open' or '' (not sure).
+  // lm = 3D hand points, gesture = the recogniser's guess
+  function readHand(lm, gesture) {
+    const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y, (lm[a].z || 0) - (lm[b].z || 0));
+    // how far each fingertip reaches compared with its knuckle (about 2 when straight, 1 when curled)
+    const reach = [[8, 5], [12, 9], [16, 13], [20, 17]].map(([tip, mcp]) => d(tip, 0) / (d(mcp, 0) || 1e-6));
+    const mean = reach.reduce((a, b) => a + b) / 4, curled = reach.filter(r => r < 1.38).length, straight = reach.filter(r => r > 1.6).length;
+    const name = gesture ? gesture.categoryName : '', score = gesture ? gesture.score : 0;
+    if (name === 'Open_Palm' && score > 0.5) return 'open';
+    if (straight >= 3) return 'open';
+    if (name === 'Closed_Fist' && score > 0.55 && mean < 1.5) return 'fist';
+    if (curled === 4 && mean < 1.25 && (name === '' || name === 'None' || name === 'Closed_Fist')) return 'fist';
+    return '';
+  }
+
+  // One bomb per fist: an open hand first, then close it. Held for a moment, so flicker never throws.
   function fistTrigger() {
-    let armed = true, fist = 0, open = 0, gone = 0;
-    return lm => {                      // lm = hand landmarks, or null if no hand is visible
-      if (!lm) { fist = open = 0; if (++gone >= 20) armed = true; return false; }
-      gone = 0;
-      const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
-      const fingers = [[8, 6], [12, 10], [16, 14], [20, 18]];
-      const curled = fingers.filter(([tip, pip]) => d(tip, 0) < d(pip, 0) * 1.05).length;
-      const straight = fingers.filter(([tip, pip]) => d(tip, 0) > d(pip, 0) * 1.2).length;
-      fist = curled === 4 ? fist + 1 : 0;
-      open = straight >= 3 ? open + 1 : 0;
-      if (open >= 3) armed = true;
-      if (fist >= 2 && armed) { armed = false; return true; }
+    let armed = false, fistSince = 0, openSince = 0, goneSince = 0, fired = -1e9;
+    return (pose, now) => {              // pose = 'fist' | 'open' | '' | null (no hand in view)
+      if (pose === null) {
+        fistSince = openSince = 0;
+        goneSince = goneSince || now;
+        if (now - goneSince > 1500) armed = false;
+        return false;
+      }
+      goneSince = 0;
+      if (pose === 'open') {
+        fistSince = 0; openSince = openSince || now;
+        if (now - openSince >= 60) armed = true;
+        return false;
+      }
+      openSince = 0;
+      if (pose !== 'fist') { fistSince = 0; return false; }
+      fistSince = fistSince || now;
+      if (armed && now - fistSince >= 110 && now - fired > 450) { armed = false; fired = now; return true; }
       return false;
     };
   }
   const checkFist = fistTrigger();
 
+  // dark rooms and weak webcams: brighten the picture before reading it
+  const boost = document.createElement('canvas'); boost.width = 640; boost.height = 480;
+  const bctx = boost.getContext('2d');
+  function picture(now) {
+    if (now - lumaAt > 700) { lumaAt = now; luma = brightness().mean; }
+    if (luma > 95 || !('filter' in bctx)) return video;
+    bctx.filter = `brightness(${Math.min(2.4, 105 / Math.max(luma, 20)).toFixed(2)}) contrast(1.15)`;
+    bctx.drawImage(video, 0, 0, 640, 480);
+    return boost;
+  }
+
   function track(now) {
     if (!stream || !faceModel || !handModel || video.currentTime === lastVideoTime || video.readyState < 2) return;
     lastVideoTime = video.currentTime; frame++;
-    const res = faceModel.detectForVideo(video, now);
+    const slow = G.LOW || 0;                               // only set when the game is running badly
+    if (slow && frame % 2 === 0) return;
+    const img = picture(now);
+    const res = faceModel.detectForVideo(img, now);
     if (res.faceLandmarks && res.faceLandmarks[0]) {
       const f = readFace(res.faceLandmarks[0]);
       lastSeen = now;
@@ -121,18 +264,24 @@ G.Input = (() => {
         raw.y = (f.pitch - neutral.pitch) * C.faceSensitivityY + (f.py - neutral.py) * 1.0;
       }
     }
-    if (frame % 3 === 0) {
-      const h = handModel.detectForVideo(video, now + 1);
-      if (checkFist((h.landmarks && h.landmarks[0]) || null)) queue.bomb = true;
+    if (slow || frame % 2 === 0) {
+      const h = handModel.recognizeForVideo(img, now + 1);
+      const lm = (h.worldLandmarks && h.worldLandmarks[0]) || (h.landmarks && h.landmarks[0]);
+      const pose = lm ? readHand(lm, h.gestures && h.gestures[0] && h.gestures[0][0]) : null;
+      state.hand = pose === null ? '' : pose === 'open' ? 'Hand open ✋' : pose === 'fist' ? 'Fist ✊' : 'Hand seen';
+      if (state.hand) status(state.hand); else if (neutral) status('Tracking ✓');
+      if (checkFist(pose, now)) queue.bomb = true;
     }
   }
 
   const clamp = v => Math.max(-1, Math.min(1, v));
-  // direction from WASD / arrows: x = right, y = up
+  // direction from arrows / WASD / the on-screen stick: x = right, y = up
   const axis = () => ({
-    x: (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0),
-    y: (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0)
+    x: clamp((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0) + touch.x),
+    y: clamp((keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0) + touch.y)
   });
+  // dragging a finger aims, on phones without a camera
+  function drag(dx, dy) { if (wanted && state.fallback) { state.x = clamp(state.x + dx); state.y = clamp(state.y + dy); } }
 
   function update(dt, now) {
     if (!wanted) return;
@@ -140,7 +289,7 @@ G.Input = (() => {
     state.face = !!(stream && neutral && now - lastSeen < 1000);
     const k = axis();
     let tx = state.x, ty = state.y, speed = G.CONFIG.aimStiffness;
-    if (state.fallback && (k.x || k.y)) { tx = clamp(state.x + k.x * dt * 1.8); ty = clamp(state.y + k.y * dt * 1.8); speed = 60; }
+    if (state.fallback) { if (k.x || k.y) { tx = clamp(state.x + k.x * dt * 1.8); ty = clamp(state.y + k.y * dt * 1.8); speed = 60; } }
     else if (state.face) {       // ignore tiny wobbles so the gun holds steady
       if (Math.abs(raw.x - state.x) > 0.025) tx = clamp(raw.x);
       if (Math.abs(raw.y - state.y) > 0.025) ty = clamp(raw.y);
@@ -152,5 +301,5 @@ G.Input = (() => {
 
   const take = name => { const v = queue[name]; queue[name] = false; return v; };
 
-  return { state, update, take, axis, setTracking, request, useKeyboard, recalibrate, fistTrigger };
+  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, recalibrate, fistTrigger, readHand };
 })();

@@ -1,4 +1,4 @@
-3D models used in Santa's Bodyguard (converted, recoloured and simplified for the game)
+3D models used in The Last Elf (converted, recoloured and simplified for the game)
 
 "Low poly santa claus" by ktosnapewno13242 - CC BY 4.0
 https://sketchfab.com/3d-models/low-poly-santa-claus-9bebfda083c048bebb4dd9e31e61fb76
@@ -19,3 +19,5 @@ https://soresa-assets.itch.io/christmas-monsters
 
 FreeMosterPack (Golem) - no licence file came with it: check where you got it
 before publishing the game.
+
+UI sounds: "UI Audio" by Kenney (kenney.nl), CC0.

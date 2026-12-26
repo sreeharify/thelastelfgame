@@ -1,18 +1,26 @@
-// Sound. Drop mp3 files with the names in SOUNDS.txt into this folder and they are used
-// automatically; anything missing is replaced by a simple built-in beep.
+// Sound. Music and a few effects come from mp3 files next to the game (see SOUNDS.txt);
+// everything else is made on the spot, quietly.
 G.Audio = (() => {
   let ctx, out, noiseBuf, unlocked = false;
-  const files = {}, loops = {};
-  let music = null, musicName = '', wanted = '', beat = 0;
+  const files = {};
 
+  // a file may be named in small or capital letters
   function load(name) {
     if (files[name]) return files[name];
-    const f = files[name] = { ok: false, bad: false, pool: [], next: 0 };
+    const f = files[name] = { ok: false, bad: false, pool: [], next: 0, gain: 0 };
+    const names = [name + '.mp3', name.toUpperCase() + '.mp3', name.toUpperCase() + '.MP3'];
     const a = new Audio(); a.preload = 'auto';
-    a.addEventListener('canplaythrough', () => f.ok = true, { once: true });
-    a.addEventListener('loadeddata', () => f.ok = true, { once: true });
-    a.addEventListener('error', () => f.bad = true);
-    a.src = name + '.mp3';
+    let tries = 0;
+    f.ready = new Promise(done => {
+      const good = () => { f.ok = true; done(); };
+      a.addEventListener('canplaythrough', good);
+      a.addEventListener('loadeddata', good);
+      a.addEventListener('error', () => {
+        if (++tries < names.length) { a.src = names[tries]; a.load(); }
+        else { f.bad = true; done(); }
+      });
+    });
+    a.src = names[0];
     f.pool.push(a);
     return f;
   }
@@ -22,7 +30,9 @@ G.Audio = (() => {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (AC) {
         ctx = new AC();
-        out = ctx.createGain(); out.gain.value = 0.4; out.connect(ctx.destination);
+        const soft = ctx.createDynamicsCompressor();       // keeps sudden pile-ups from getting loud
+        soft.threshold.value = -20; soft.ratio.value = 8; soft.connect(ctx.destination);
+        out = ctx.createGain(); out.gain.value = 0.22; out.connect(soft);
         noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
         const d = noiseBuf.getChannelData(0);
         for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -30,13 +40,12 @@ G.Audio = (() => {
     }
     if (ctx && ctx.state === 'suspended') ctx.resume();
   }
-  // browsers only allow sound after a key press or click
+  // browsers only allow sound after a key press, tap or click
   function unlock() {
     init();
     if (unlocked) return;
     unlocked = true;
-    if (music) music.play().catch(() => {});
-    for (const k in loops) if (loops[k].on) loops[k].a.play().catch(() => {});
+    for (const k in files) if (!files[k].ok && !files[k].bad) files[k].pool[0].load();
   }
   addEventListener('keydown', unlock);
   addEventListener('pointerdown', unlock);
@@ -46,8 +55,8 @@ G.Audio = (() => {
     const t = ctx.currentTime + delay, o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur);
+    g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(vol, t + 0.008); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + dur + 0.02);
   }
   function noise(dur, vol, cutoff) {
     if (!ctx) return;
@@ -57,109 +66,124 @@ G.Audio = (() => {
     s.connect(f); f.connect(g); g.connect(out); s.start(t); s.stop(t + dur);
   }
 
-  // every effect: [stand-in beep, shortest gap between two plays in seconds, volume]
+  // every effect: [stand-in sound, shortest gap between two plays in seconds, file volume, file name]
   const SFX = {
-    ui_move:    [() => tone(520, 0.05, 'triangle', 0.1), 0.05, 0.5],
-    ui_select:  [() => tone(700, 0.12, 'triangle', 0.2, 500), 0.05, 0.7],
-    page:       [() => noise(0.35, 0.18, 2500), 0.1, 0.8],
-    siren:      [() => { for (let i = 0; i < 4; i++) tone(600, 0.45, 'sawtooth', 0.16, 500, i * 0.5); }, 1, 1],
-    phone_buzz: [() => tone(150, 0.3, 'square', 0.2), 0.2, 0.8],
-    sip:        [() => noise(0.4, 0.1, 900), 0.5, 0.8],
-    screen_beep:[() => tone(1200, 0.08, 'sine', 0.2), 0.08, 0.6],
-    jump:       [() => noise(0.25, 0.25, 700), 0.2, 0.8],
-    hit:        [() => tone(300, 0.04, 'square', 0.05), 0.09, 0.35],
-    enemy_die:  [() => noise(0.1, 0.16, 1100), 0.07, 0.45],
-    explosion:  [() => { noise(0.8, 0.6, 500); tone(90, 0.6, 'sine', 0.4, -60); }, 0.12, 0.9],
-    bomb_throw: [() => tone(250, 0.3, 'sawtooth', 0.15, 400), 0.1, 0.8],
-    bomb_ready: [() => { tone(660, 0.1, 'triangle', 0.2); tone(990, 0.15, 'triangle', 0.2, 0, 0.1); }, 0.2, 0.8],
-    barricade_break: [() => noise(0.4, 0.4, 1400), 0.15, 0.9],
-    enemy_gun:  [() => noise(0.08, 0.14, 2600), 0.1, 0.5],
-    laser:      [() => tone(1400, 0.2, 'sawtooth', 0.08, -1000), 0.1, 0.5],
-    hurt:       [() => tone(180, 0.2, 'sawtooth', 0.22, -100), 0.25, 0.8],
-    death:      [() => { tone(400, 1.2, 'sawtooth', 0.3, -340); noise(0.6, 0.5, 800); }, 1, 1],
-    coin:       [() => tone(1100, 0.07, 'square', 0.08, 400), 0.05, 0.4],
-    build:      [() => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'triangle', 0.22, 0, i * 0.08)), 0.3, 0.8],
-    gift_pickup:[() => { tone(784, 0.12, 'sine', 0.25); tone(1175, 0.2, 'sine', 0.2, 0, 0.09); }, 0.15, 0.7],
-    gift_load:  [() => noise(0.15, 0.25, 600), 0.15, 0.7],
-    santa_scared: [() => tone(330, 0.35, 'sine', 0.3, -110), 2, 0.9],
-    santa_hoho: [() => { [220, 196, 175].forEach((f, i) => tone(f, 0.22, 'sine', 0.3, -30, i * 0.24)); }, 1, 0.9],
-    wave_start: [() => tone(160, 0.6, 'sawtooth', 0.2, 100), 0.5, 0.8],
-    wave_clear: [() => [523, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.25, 0, i * 0.1)), 0.5, 0.9],
-    boss_roar:  [() => { tone(110, 1.1, 'sawtooth', 0.35, -60); noise(0.9, 0.3, 300); }, 1, 1],
-    boss_attack:[() => { noise(0.5, 0.35, 900); tone(200, 0.5, 'sawtooth', 0.2, -140); }, 0.6, 0.9],
-    boss_down:  [() => { tone(220, 1.6, 'sawtooth', 0.35, -180); noise(1.2, 0.4, 600); }, 1, 1],
-    horn:       [() => { tone(392, 0.25, 'sawtooth', 0.14); tone(330, 0.3, 'sawtooth', 0.14, 0, 0.12); }, 0.3, 0.7],
-    fireworks:  [() => { noise(0.5, 0.3, 2000); tone(900, 0.4, 'sine', 0.1, -500); }, 0.2, 0.7]
+    ui_move:    [() => tone(520, 0.05, 'triangle', 0.1), 0.07, 0.3],
+    ui_select:  [() => tone(700, 0.12, 'triangle', 0.18, 500), 0.08, 0.45],
+    page:       [() => noise(0.35, 0.16, 2500), 0.1, 0.5],
+    siren:      [() => { for (let i = 0; i < 4; i++) tone(600, 0.45, 'sine', 0.2, 450, i * 0.5); }, 1, 0.45, 'siren'],
+    phone_buzz: [() => tone(150, 0.3, 'square', 0.08), 0.3, 0.4],
+    sip:        [() => noise(0.4, 0.09, 900), 0.5, 0.8, 'siptea'],
+    screen_beep:[() => tone(1200, 0.08, 'sine', 0.15), 0.1, 0.35],
+    jump:       [() => noise(0.25, 0.2, 700), 0.2, 0.4],
+    hit:        [() => tone(300, 0.03, 'triangle', 0.04), 0.14, 0.15],
+    enemy_die:  [() => noise(0.08, 0.09, 1100), 0.12, 0.2],
+    explosion:  [() => { noise(0.7, 0.4, 450); tone(90, 0.5, 'sine', 0.3, -60); }, 0.22, 0.45],
+    bomb_throw: [() => tone(250, 0.3, 'triangle', 0.14, 400), 0.15, 0.4],
+    bomb_ready: [() => { tone(660, 0.1, 'sine', 0.12); tone(990, 0.15, 'sine', 0.12, 0, 0.1); }, 0.8, 0.35],
+    barricade_break: [() => noise(0.35, 0.25, 1400), 0.2, 0.4],
+    enemy_gun:  [() => noise(0.06, 0.07, 2200), 0.18, 0.2],
+    laser:      [() => tone(1400, 0.2, 'sine', 0.06, -1000), 0.2, 0.2],
+    hurt:       [() => tone(180, 0.18, 'triangle', 0.18, -90), 0.4, 0.4],
+    death:      [() => { tone(400, 1.2, 'sawtooth', 0.2, -340); noise(0.6, 0.3, 800); }, 1, 0.6],
+    coin:       [() => tone(1100, 0.06, 'sine', 0.08, 400), 0.08, 0.2],
+    build:      [() => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'triangle', 0.16, 0, i * 0.08)), 0.4, 0.45],
+    gift_pickup:[() => { tone(784, 0.12, 'sine', 0.15); tone(1175, 0.2, 'sine', 0.12, 0, 0.09); }, 0.2, 0.35],
+    gift_load:  [() => noise(0.15, 0.16, 600), 0.2, 0.35],
+    santa_scared: [() => tone(330, 0.35, 'sine', 0.2, -110), 4, 0.5],
+    santa_hoho: [() => { [220, 196, 175].forEach((f, i) => tone(f, 0.22, 'sine', 0.2, -30, i * 0.24)); }, 3, 0.55],
+    wave_start: [() => tone(160, 0.6, 'triangle', 0.22, 100), 0.8, 0.4],
+    wave_clear: [() => [523, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.16, 0, i * 0.1)), 0.8, 0.45],
+    boss_roar:  [() => { tone(110, 1.1, 'sawtooth', 0.22, -60); noise(0.9, 0.2, 300); }, 1.5, 0.6],
+    boss_attack:[() => { noise(0.5, 0.22, 900); tone(200, 0.5, 'triangle', 0.18, -140); }, 0.6, 0.45],
+    boss_down:  [() => { tone(220, 1.6, 'sawtooth', 0.22, -180); noise(1.2, 0.25, 600); }, 1, 0.6],
+    fireworks:  [() => { noise(0.4, 0.18, 2000); tone(900, 0.4, 'sine', 0.07, -500); }, 0.35, 0.35]
   };
-  const last = {};
+  const fileOf = name => SFX[name][3] || 'sfx_' + name;
+  const last = {}, playing = {};
   function play(name, vol = 1) {
     const def = SFX[name], now = performance.now() / 1000;
     if (!unlocked || !def || now - (last[name] || 0) < def[1]) return;
     last[name] = now;
-    const f = load('sfx_' + name);
+    const f = load(fileOf(name));
     if (!f.ok) return def[0]();
     let a = f.pool.find(x => x.paused || x.ended);
-    if (!a) { if (f.pool.length < 4) { a = f.pool[0].cloneNode(); f.pool.push(a); } else a = f.pool[f.next++ % f.pool.length]; }
+    if (!a) { if (f.pool.length < 3) { a = f.pool[0].cloneNode(); f.pool.push(a); } else a = f.pool[f.next++ % f.pool.length]; }
     a.volume = Math.min(1, def[2] * vol);
     try { a.currentTime = 0; } catch (e) {}
     a.play().catch(() => {});
+    playing[name] = a;
+  }
+  // fade one effect out early (the siren, when you put the phone away)
+  function hush(name) {
+    const a = playing[name];
+    if (!a || a.paused) return;
+    let v = a.volume;
+    const t = setInterval(() => { v -= 0.05; a.volume = Math.max(0, v); if (v <= 0) { a.pause(); clearInterval(t); } }, 40);
   }
 
-  // long sounds that run while something is happening: gun, engine, footsteps, rockets, wind
-  const LOOPS = {
-    gun: [0.45, () => { noise(0.05, 0.14, 3000); tone(140, 0.04, 'square', 0.07, -60); }, 0.07],
-    jeep_engine: [0.4, () => tone(58, 0.12, 'sawtooth', 0.04), 0.1],
-    run: [0.7, () => noise(0.09, 0.18, 800), 0.28],
-    rocket: [0.5, () => noise(0.2, 0.14, 500), 0.12],
-    wind: [0.35, () => {}, 1]
-  };
-  function loop(name, on, vol = 1) {
-    const def = LOOPS[name];
-    let l = loops[name];
-    if (!l) { const a = new Audio('loop_' + name + '.mp3'); a.loop = true; l = loops[name] = { a, on: false, bad: false, t: 0 }; a.addEventListener('error', () => l.bad = true); }
-    l.a.volume = Math.min(1, def[0] * vol);
-    if (on === l.on) return;
-    l.on = on;
-    if (on) { if (unlocked && !l.bad) l.a.play().catch(() => {}); }
-    else l.a.pause();
-  }
-  const stopLoops = () => { for (const k in loops) loop(k, false); };
-
-  // one music track at a time, cross-faded. Falls back to a shared track when a special one is missing.
-  const FALLBACK = { chase_mideast: 'chase', city_mideast: 'city', chase_europe: 'chase', city_europe: 'city', danger: 'chase', drive: 'chase', map: 'title', story: 'title', porch: 'title', arrival: 'win', fly: 'chase', boss: 'chase' };
-  function setMusic(name) { wanted = name; }
-  function update(dt) {
-    // jingle and loop stand-ins when there is no file
-    if (unlocked) {
-      for (const k in loops) { const l = loops[k]; if (l.on && l.bad && (l.t -= dt) <= 0) { l.t = LOOPS[k][2]; LOOPS[k][1](); } }
-    }
-    if (!wanted) return;
-    let name = wanted, f = load('music_' + name);
-    if (f.bad && FALLBACK[name]) { name = FALLBACK[name]; f = load('music_' + name); }
-    if (name !== musicName && f.ok) {
-      const old = music; musicName = name; music = f.pool[0]; music.loop = !/win|lose/.test(name); music.volume = 0;
-      try { music.currentTime = 0; } catch (e) {}
-      if (unlocked) music.play().catch(() => {});
-      if (old) fade(old);
-    }
-    if (music && musicName === name && f.ok) music.volume = Math.min(0.55, music.volume + dt * 0.6);
-    if (f.bad) {                               // no music file: keep a soft jingle going
-      if (music) { fade(music); music = null; musicName = ''; }
-      const calm = /title|story|porch|map|win|arrival/.test(wanted);
-      if (unlocked && (beat -= dt) <= 0) {
-        beat = calm ? 0.55 : 0.3;
-        const tune = [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659, 0, 0, 0];
-        const n = tune[(setMusic.i = (setMusic.i || 0) + 1) % tune.length];
-        if (n) tone(n, 0.22, 'triangle', calm ? 0.035 : 0.05);
-      }
+  // long sounds that run while something is happening
+  const gun = { file: 'machinegun', volume: 0.2, on: false, gain: 0, t: 0, beep: () => noise(0.04, 0.07, 2600), every: 0.08 };
+  const run = { file: null, volume: 0, on: false, gain: 0, t: 0, beep: () => noise(0.09, 0.12, 800), every: 0.28 };
+  const LOOPS = { gun, run };
+  function loop(name, on) { if (LOOPS[name]) LOOPS[name].on = on; }
+  const stopLoops = () => { for (const k in LOOPS) LOOPS[k].on = false; };
+  function updateLoops(dt) {
+    for (const k in LOOPS) {
+      const l = LOOPS[k], f = l.file && load(l.file);
+      if (f && f.ok) {
+        const a = f.pool[0]; a.loop = true;
+        l.gain = Math.max(0, Math.min(1, l.gain + (l.on ? dt * 12 : -dt * 7)));
+        a.volume = l.gain * l.volume;
+        if (l.gain > 0 && a.paused) a.play().catch(() => {});
+        else if (l.gain === 0 && !a.paused) a.pause();
+      } else if (l.on && (l.t -= dt) <= 0) { l.t = l.every; l.beep(); }
     }
   }
-  function fade(a) {
-    const t = setInterval(() => { a.volume = Math.max(0, a.volume - 0.05); if (a.volume <= 0) { a.pause(); clearInterval(t); } }, 60);
+
+  // ---------- music: one track at a time, always faded, never restarted while it stays the same ----------
+  const TRACKS = { title: 'titlemenutrack', base: 'basemusic', tense: 'tensetrack', win: 'wintrack', lose: 'losetrack' };
+  const WHICH = { title: 'title', story: 'title', porch: 'base', arrival: 'base', base: 'base', map: 'base', danger: 'tense', drive: 'tense', chase: 'tense', city: 'tense', fly: 'tense', boss: 'tense', win: 'win', lose: 'lose' };
+  let wanted = null, level = 0.32, beat = 0, step = 0;
+  function music(name) {
+    if (name == null) { wanted = null; return; }
+    const next = WHICH[name.split('_')[0]] || 'tense';
+    level = name === 'porch' ? 0.18 : next === 'tense' ? 0.28 : 0.32;
+    if (next !== wanted && (next === 'win' || next === 'lose')) { const f = load(TRACKS[next]); if (f.ok) try { f.pool[0].currentTime = 0; } catch (e) {} }
+    wanted = next;
+  }
+  function updateMusic(dt) {
+    if (!unlocked) return;
+    let missing = false;
+    for (const key in TRACKS) {
+      const f = files[TRACKS[key]];
+      const on = key === wanted;
+      if (!f) { if (on) load(TRACKS[key]); continue; }
+      if (f.bad) { if (on) missing = true; continue; }
+      const a = f.pool[0];
+      a.loop = key !== 'win' && key !== 'lose';
+      // about a second and a half to fade in or out
+      f.gain += Math.max(-dt * 0.25, Math.min(dt * 0.22, (on ? level : 0) - f.gain));
+      a.volume = Math.max(0, Math.min(1, f.gain));
+      if (on && a.paused && !(a.ended && !a.loop)) a.play().catch(() => {});
+      else if (!on && f.gain <= 0.001 && !a.paused) a.pause();
+    }
+    // no file yet: a very soft jingle stands in
+    if (missing && (beat -= dt) <= 0) {
+      const tense = wanted === 'tense';
+      beat = tense ? 0.32 : 0.55;
+      const tune = [659, 659, 659, 0, 659, 659, 659, 0, 659, 784, 523, 587, 659, 0, 0, 0];
+      const n = tune[step++ % tune.length];
+      if (n) tone(tense ? n / 2 : n, 0.22, 'triangle', 0.03);
+    }
+  }
+  function update(dt) { updateMusic(dt); updateLoops(dt); }
+
+  // fetch every sound file that exists; missing ones are simply skipped
+  function preload() {
+    const names = [...Object.values(TRACKS), 'machinegun', ...Object.keys(SFX).map(fileOf)];
+    return names.map(n => load(n).ready);
   }
 
-  const preload = () => Object.keys(SFX).forEach(n => load('sfx_' + n));
-  preload();
-
-  return { init, play, loop, stopLoops, music: setMusic, update };
+  return { init, play, hush, loop, stopLoops, music, update, preload };
 })();

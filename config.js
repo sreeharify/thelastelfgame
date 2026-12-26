@@ -2,9 +2,9 @@
 window.G = {};
 G.CONFIG = {
   maxHp: 100,            // shown as 10 hearts (yours and Santa's)
-  hitDamage: 1.2,        // damage from one small enemy or bullet
+  hitDamage: 0.6,        // damage from one small enemy or bullet
   hitGap: 0.35,          // you can only be hurt this often (seconds)
-  regen: 0.8,            // hp healed per second
+  regen: 2.0,            // hp healed per second
 
   rushSpeed: 16,
   chaseSpeed: 19,
@@ -26,11 +26,10 @@ G.CONFIG = {
   heroDamage: 2.6,
   heroSplash: 2.0,
 
-  bombStart: 1,
-  bombCap: 3,            // +1 for every region you finish
-  bombCapMax: 8,
-  killsPerBomb: 60,
-  bombSeconds: 25,
+  bombStart: 3,
+  bombCap: 6,            // most bombs you can carry
+  killsPerBomb: 25,
+  bombSeconds: 8,        // seconds for one bomb to cook
 
   playerSpeed: 11,
   startCoins: 20,
@@ -40,7 +39,9 @@ G.CONFIG = {
   faceSensitivityX: 2.5,
   faceSensitivityY: 3.3,
   aimStiffness: 6,       // higher = the turret follows your head faster
-  difficultyStep: 0.3    // added for every region you finish
+  difficultyStep: 0.07,  // enemies get this much faster per level
+  toughness: 0.12,       // enemies get this much more health per level
+  citySpeed: 0.6         // slows the swarm at the city gate
 };
 
 // hp, speed (m/s), size, spark colour, points
@@ -53,19 +54,19 @@ G.ENEMIES = {
   grimdall:{ hp:900, speed:1.9, scale:2.8,  body:0xc01810, points:3000, cap:2 }
 };
 
-// The world, in the order it unlocks: two regions first, then two more for each one you finish.
-// Only regions with a theme have a map so far.
+// The levels, in the order they unlock: two first, then two more for each one you finish.
+// Later levels are tougher. Cover pictures: put <cover>.png in the game folder.
 G.REGIONS = [
-  { id:'europe',   name:'Europe',        at:[46,22], theme:'snow',   blurb:'Frozen alps. Snowmen and golems. Bombs refill faster.', bombBoost:1.4, mix:{ brute:2, snowman:2.2, runner:0.6 }, coins:1 },
-  { id:'mideast',  name:'Middle East',   at:[60,45], theme:'desert', blurb:'Desert night. Fast gingerbread raiders. Double coins.',  bombBoost:1,   mix:{ brute:1, snowman:0.3, runner:2.4 }, coins:2 },
-  { id:'namerica', name:'North America', at:[17,30] },
-  { id:'slavic',   name:'Slavic Lands',  at:[64,14] },
-  { id:'easia',    name:'East Asia',     at:[86,40] },
-  { id:'samerica', name:'South America', at:[29,69] },
-  { id:'africa',   name:'Africa',        at:[50,60] },
-  { id:'sasia',    name:'South Asia',    at:[73,59] },
-  { id:'casia',    name:'Central Asia',  at:[76,23] },
-  { id:'oceania',  name:'Oceania',       at:[85,74] }
+  { id:'europe',   name:'Europe',        cover:'europe',       theme:'snow',     feature:null,        blurb:'Frozen alps. Snowmen and golems.', bombBoost:1.3, mix:{ brute:1.5, snowman:2.2, runner:0.6 }, coins:1 },
+  { id:'mideast',  name:'Middle East',   cover:'middleeast',   theme:'desert',   feature:null,        blurb:'Desert night. Fast raiders, double coins.', mix:{ snowman:0.3, runner:2.4 }, coins:2 },
+  { id:'namerica', name:'North America', cover:'northamerica', theme:'metro',    feature:'blizzard',  blurb:'BLIZZARD: whiteouts hide the enemy.' },
+  { id:'slavic',   name:'Slavic Lands',  cover:'slaviclands',  theme:'slavic',   feature:'armor',     blurb:'ICE ARMOUR: golems and snowmen need bombs.', mix:{ brute:2.5, snowman:2 } },
+  { id:'easia',    name:'East Asia',     cover:'eastasia',     theme:'blossom',  feature:'lanterns',  blurb:'FIRE LANTERNS: shoot them to blow up crowds.', mix:{ runner:2 } },
+  { id:'samerica', name:'South America', cover:'southamerica', theme:'jungle',   feature:'pinata',    blurb:'PINATAS: burst them for bombs and health.', mix:{ runner:1.6, brute:1.4 } },
+  { id:'africa',   name:'Africa',        cover:'africa',       theme:'savanna',  feature:'stampede',  blurb:'STAMPEDE: runners charge in packs.', mix:{ runner:2.5, brute:1.3 } },
+  { id:'sasia',    name:'South Asia',    cover:'southasia',    theme:'monsoon',  feature:'lightning', blurb:'MONSOON: lightning strikes your enemies.', mix:{ brute:1.8, snowman:0.5, runner:2 } },
+  { id:'casia',    name:'Central Asia',  cover:'centralasia',  theme:'steppe',   feature:'ufos',      blurb:'INVASION: UFOs join every fight.', mix:{ brute:2, runner:1.5 } },
+  { id:'oceania',  name:'Oceania',       cover:'oceania',      theme:'beach',    feature:'twins',     blurb:'SUMMER CHRISTMAS: Grimdall brings his twin.', mix:{ brute:2, snowman:1.5, runner:2 } }
 ];
 
 G.THEMES = {
@@ -73,12 +74,60 @@ G.THEMES = {
     fog:0x16294a, skyTop:0x02040f, skyLow:0x16294c, aurora:1, ground:0xc9d8ee, shade:0x7f9ac4, rock:0x56688c,
     road:0x4d5a75, stripe:0x8fa3c8, edge:0xc4161c, mountain:0x26395c, cap:0xc4d8f5, hemiSky:0x9ec7ff, hemiGround:0x3a4a70,
     day:{ skyTop:0x2f6fc8, skyLow:0xc4e4ff, fog:0x9fbcdf },
-    moon:0xcfe0ff, flake:0xffffff, wind:0, trees:'pine', houses:'cabin', city:'Aurora City'
+    moon:0xcfe0ff, flake:0xffffff, wind:0, trees:'pine', houses:'cabin', city:'Aurora City', snowy:true, landmark:'bigtree'
   },
   desert: {
     fog:0x4a2f3e, skyTop:0x0b0a26, skyLow:0x8a4a3c, aurora:0, ground:0xd9a866, shade:0xa8763f, rock:0x8a5a3c,
     road:0x6e5138, stripe:0xc99a62, edge:0x1f8a8a, mountain:0x5a3428, cap:0xc98a58, hemiSky:0xffcfa0, hemiGround:0x5a3a30,
     day:{ skyTop:0x3f86d0, skyLow:0xffdcae, fog:0xd8ac84 },
-    moon:0xffe0b8, flake:0xe8b878, wind:9, trees:'palm', houses:'dome', city:'Oasis City'
+    moon:0xffe0b8, flake:0xe8b878, wind:9, trees:'palm', houses:'dome', city:'Oasis City', landmark:'camel', wall:[0xd9b07a, 0xc29462], roof:0x1f8a8a
+  },
+  metro: {
+    fog:0x2a3550, skyTop:0x05081a, skyLow:0x2a3a60, aurora:0.5, ground:0xd5dfee, shade:0x93a6c4, rock:0x606c84,
+    road:0x3c414d, stripe:0xf2c230, edge:0x1f4fb0, mountain:0x33415f, cap:0xdfeaff, hemiSky:0xaecbff, hemiGround:0x3a4258,
+    day:{ skyTop:0x3a78c8, skyLow:0xcfe4ff, fog:0xa8bcd8 },
+    moon:0xd8e4ff, flake:0xffffff, wind:5, trees:'pine', houses:'tower', city:'Liberty City', landmark:'watertower', snowy:true, wall:[0x9a4a3a, 0x7a382c], roof:0x1f4fb0
+  },
+  slavic: {
+    fog:0x2b2350, skyTop:0x0a0620, skyLow:0x40306a, aurora:1, ground:0xdde4f6, shade:0x9aa4d0, rock:0x6a6a98,
+    road:0x514a6a, stripe:0xcfc4ee, edge:0xb02a4a, mountain:0x38305c, cap:0xe4dcff, hemiSky:0xc0b4ff, hemiGround:0x3c3460,
+    day:{ skyTop:0x5868c0, skyLow:0xe0d4ff, fog:0xb4acd8 },
+    moon:0xe0d8ff, flake:0xffffff, wind:2, trees:'birch', houses:'onion', city:'Snow Kremlin', landmark:'matryoshka', snowy:true, wall:[0xc04040, 0x9a3030], roof:0xffc93c
+  },
+  blossom: {
+    fog:0x3a2444, skyTop:0x0e0a28, skyLow:0x70386a, aurora:0, ground:0xc8d8b0, shade:0x8fae80, rock:0x6a6472,
+    road:0x4a4652, stripe:0xf0e0e8, edge:0xd22a2a, mountain:0x3a3560, cap:0xf4e8f4, hemiSky:0xffc4e0, hemiGround:0x3a4a3a,
+    day:{ skyTop:0x5a90d8, skyLow:0xffd8e8, fog:0xd4b4c8 },
+    moon:0xffe4ee, flake:0xffa8cc, wind:3, trees:'sakura', houses:'pagoda', city:'Lantern City', landmark:'torii', wall:[0xc4282a, 0x8a1c1e], roof:0x2a2a34
+  },
+  jungle: {
+    fog:0x143c34, skyTop:0x041418, skyLow:0x1c6a58, aurora:0, ground:0x4f9a4a, shade:0x2f6a34, rock:0x5a6a4a,
+    road:0x7a5a3a, stripe:0xd8c48a, edge:0xf0a020, mountain:0x24503c, cap:0x7ac48a, hemiSky:0xa8ffd0, hemiGround:0x2a4a20,
+    day:{ skyTop:0x3a9ad8, skyLow:0xd0fff0, fog:0x8cc8b0 },
+    moon:0xd4ffe8, flake:0xc8ff90, wind:1, trees:'jungle', houses:'pyramid', city:'Carnival City', landmark:'stonehead', wall:[0x8a9a72, 0x6a7a58], roof:0x2f8a4a
+  },
+  savanna: {
+    fog:0x5a3428, skyTop:0x140c24, skyLow:0xd0663a, aurora:0, ground:0xc8a44e, shade:0x9a7a34, rock:0x8a5a38,
+    road:0x8a5a36, stripe:0xe8c878, edge:0x2f7a50, mountain:0x6a3a30, cap:0xe09a60, hemiSky:0xffc890, hemiGround:0x5a4420,
+    day:{ skyTop:0x4a94d8, skyLow:0xffd89a, fog:0xe0b078 },
+    moon:0xffd8a8, flake:0xffd080, wind:6, trees:'acacia', houses:'hut', city:'Sunset City', landmark:'giraffe', wall:[0xb4764a, 0x94582e], roof:0xd8b45a
+  },
+  monsoon: {
+    fog:0x1c2c40, skyTop:0x070d1c, skyLow:0x33506a, aurora:0, ground:0x6a9a5a, shade:0x44704a, rock:0x5a6660,
+    road:0x54505a, stripe:0xd0d8e0, edge:0xff8a20, mountain:0x2c4050, cap:0x8aa8b8, hemiSky:0x9ac8e8, hemiGround:0x34482c,
+    day:{ skyTop:0x50789c, skyLow:0xa8c8d8, fog:0x7c98a8 },
+    moon:0xc4dcf4, flake:0x90c0ff, wind:14, trees:'jungle', houses:'temple', city:'Marigold City', landmark:'elephant', rain:true, wall:[0xd87a40, 0xb05a2a], roof:0xffc93c
+  },
+  steppe: {
+    fog:0x35304a, skyTop:0x070820, skyLow:0x5a4a70, aurora:0.7, ground:0xb8a878, shade:0x8a7c56, rock:0x6a605a,
+    road:0x6a5c48, stripe:0xd8cca8, edge:0x2a8ac0, mountain:0x443c5c, cap:0xc8c0e0, hemiSky:0xc8c0ff, hemiGround:0x4a4430,
+    day:{ skyTop:0x4a88d0, skyLow:0xe0d8f0, fog:0xb0a8c0 },
+    moon:0xd8d8ff, flake:0xe8d8b0, wind:8, trees:'birch', houses:'yurt', city:'Eagle City', landmark:'eagle', wall:[0xd8d0bc, 0xb0a490], roof:0xc43a2a
+  },
+  beach: {
+    fog:0x1c4a6a, skyTop:0x041030, skyLow:0x2a86b0, aurora:0.35, ground:0xf0dca0, shade:0xd0b470, rock:0xa89070,
+    road:0x6a6a72, stripe:0xffffff, edge:0xff5a7a, mountain:0x2a5a78, cap:0x9ad0e0, hemiSky:0xc0f0ff, hemiGround:0x6a5a30,
+    day:{ skyTop:0x2a90e8, skyLow:0xc8f4ff, fog:0x94d0e8 },
+    moon:0xf0f8ff, flake:0xfff0c0, wind:2, trees:'palm', houses:'beach', city:'Harbour City', landmark:'lighthouse', wall:[0xfaf4e4, 0x4ab0c8], roof:0xff6a5a
   }
 };

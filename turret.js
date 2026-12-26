@@ -7,12 +7,14 @@ G.Turret = (() => {
   const ray = new T.Raycaster(), ndc = new T.Vector2(), tmp = V(), proj = V();
 
   const car = M.car(), sled = M.sledge(), gun = M.gun(), pile = M.giftPile(sled);
-  const enemies = [], jeeps = [], ufos = [], blocks = [], bombs = [];
+  const enemies = [], jeeps = [], ufos = [], blocks = [], bombs = [], lanterns = [], pinatas = [];
+  const feature = () => G.Game.region().feature;
   camera.add(gun); gun.position.set(0, -0.42, -0.9); gun.visible = false;
   scene.add(car, sled, camera);
 
   let mode = 'idle', s = 0, speed = 0, alt = 0, turn = 0, phi = 0, phiGoal = 0, fireT = 0, done = false, settle = 0;
   let steps = [], index = 0, step = null, stepT = 0, spawnT = 0, barS = 0, lookAtBar = 0, pause = 0, tut = null;
+  let extraT = 0, storm = 0;
   let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, lastToast = 0, sledLift = 0, parked = false;
 
   const santa = () => G.Base.santa;
@@ -66,21 +68,25 @@ G.Turret = (() => {
 
   function clear() {
     enemies.length = bombs.length && 0;
-    for (const list of [jeeps, ufos, blocks, bombs]) { list.forEach(o => scene.remove(o.m)); list.length = 0; }
+    for (const list of [jeeps, ufos, blocks, bombs, lanterns, pinatas]) { list.forEach(o => scene.remove(o.m)); list.length = 0; }
     enemies.length = 0;
     gun.visible = false; tut = null; step = null; UI.reticle(false); UI.gesture(null); UI.boss(null);
     car.userData.rollbar.forEach(m => m.visible = true);
+    car.userData.driver.visible = false;
+    car.userData.wheels.forEach(w => w.wheel.rotation.z = 0);
+    mode = 'idle'; parked = false; speed = 0;
     rockets(false);
     Snd.loop('gun', false);
+    W.setStorm(0); storm = 0;
     alt = 0; turn = 0;
   }
   function rockets(on) { car.userData.wheels.forEach(w => { w.flame.visible = on; }); }
 
   // put the jeep at distance d along the road (cinematics use this to drive it)
-  function drive(d, moving, t) { s = d; speed = moving || 0; drawVehicles(t || 0); }
-  function park(d) { parked = true; drive(d, 0, 0); }
+  function drive(d, moving, t) { parked = false; s = d; speed = moving || 0; drawVehicles(t || 0); }
+  function park(d) { s = d; speed = 0; parked = true; drawVehicles(0); }
   function hover(height, spin, t) {                       // take-off and landing
-    alt = height; turn = spin; speed = 0;
+    alt = height; turn = spin; speed = 0; parked = false;
     car.userData.wheels.forEach(w => w.wheel.rotation.z = w.s * Math.min(1, height / 4) * Math.PI / 2);
     rockets(height > 0.3);
     drawVehicles(t);
@@ -97,17 +103,18 @@ G.Turret = (() => {
     car.userData.wheel.rotation.z = 0;
     if (mode === 'fly') { flightPath(); rockets(true); car.userData.wheels.forEach(w => w.wheel.rotation.z = w.s * Math.PI / 2); }
 
-    const rear = n => ({ type: 'rear', n });
+    const rear = (n, boss) => ({ type: 'rear', n, boss }), quick = G.Game.quick(), extra = Math.floor(level / 3);
     if (mode === 'rush') steps = [{ type: 'front', tutorial: opts.tutorial }, rear(2)];
     else if (mode === 'chase') {                 // waves first, a barricade only after they are gone
-      steps = [];
-      for (let b = 0; b < 2; b++) {
-        const waves = 1 + Math.floor(rand(0, 2));
-        for (let i = 0; i < waves; i++) steps.push(rear(Math.min(7, 3 + Math.floor(rand(0, 2)) + Math.floor(level / 2))));
-        steps.push({ type: 'front' });
-      }
-    } else if (mode === 'city') steps = [60, 95, 140].map(n => ({ type: 'swarm', n: Math.round(n * (1 + (level - 1) * 0.2)) }));
-    else steps = [4, 6, 8].map(n => ({ type: 'ufo', n: n + Math.floor(level / 2) }));
+      // the first run is short and shows everything, Grimdall included
+      steps = quick ? [rear(2), { type: 'front' }, rear(1, true)]
+        : [rear(2 + extra), { type: 'front' }, rear(2 + extra)].concat(level >= 6 ? [{ type: 'front' }, rear(3 + extra)] : []);
+    } else if (mode === 'city') {
+      steps = (quick ? [28, 36] : [45, 65, 85]).map((n, i) => ({ type: 'swarm', n: Math.round(n * (1 + (level - 1) * 0.1)), boss: quick && i === 1, showAll: quick && i === 0 }));
+    } else steps = (quick ? [4] : [3, 4, 5]).map(n => ({ type: 'ufo', n: n + extra }));
+    if (feature() === 'twins') for (const type of ['rear', 'swarm']) { const last = steps.filter(x => x.type === type).pop(); if (last) last.boss = true; }
+    lanterns.forEach(o => scene.remove(o.m)); lanterns.length = 0;
+    extraT = 4; storm = 0;
 
     phi = phiGoal = mode === 'rush' ? 0 : Math.PI;
     santa().visible = mode === 'chase' || mode === 'fly';
@@ -128,17 +135,23 @@ G.Turret = (() => {
       barS = straightSpot();
       buildBarricade(barS, step.tutorial);
       if (step.tutorial) tut = { step: 0, t: 0, started: false, bombs: 0 };
-      else { UI.banner('THE ROAD IS BLOCKED!', 'Clear the path', 2400); Snd.play('horn'); }
+      else { UI.banner('THE ROAD IS BLOCKED!', 'Clear the path', 2400); }
     } else if (step.type === 'swarm') { phiGoal = Math.PI; UI.banner(wave === total ? 'FINAL WAVE!' : 'WAVE ' + wave, 'Nobody gets through the gate', 2400); Snd.play('wave_start'); }
     else { phiGoal = Math.PI; UI.banner('UFOs!', 'Wave ' + wave + ' of ' + total, 2200); Snd.play('wave_start'); }
     // every second or third wave Grimdall comes too (never during the lesson drive)
-    if (mode !== 'rush' && step.type !== 'front' && G.Game.bossWave()) summonBoss();
+    if (mode !== 'rush' && step.type !== 'front') {
+      if (step.boss || (!G.Game.quick() && G.Game.bossWave())) summonBoss();
+      if (feature() === 'ufos' && step.type !== 'ufo') for (let i = 0; i < 3; i++) addUfo();
+      if (step.showAll) ['brute', 'snowman', 'runner', 'brute', 'snowman', 'runner'].forEach((type, i) => spawn(type, s - 36 - i * 3, rand(-7, 7), G.ENEMIES[type].speed * C.citySpeed));
+    }
   }
   const boss = () => enemies.find(e => e.type === 'grimdall');
   function summonBoss() {
-    const d = G.ENEMIES.grimdall;
-    const e = spawn('grimdall', s - (mode === 'city' ? 55 : 42), 0, d.speed);
-    e.gap = 42; e.cool = 2; e.swing = 0; e.atk = 0;
+    const d = G.ENEMIES.grimdall, pair = feature() === 'twins';
+    for (const side of pair ? [-1, 1] : [0]) {
+      const e = spawn('grimdall', s - (mode === 'city' ? 55 : 42), side * 3.5, d.speed * C.citySpeed * 1.3);
+      e.gap = 42 + side * 3; e.cool = 2 + side; e.swing = 0; e.atk = 0; e.side = side;
+    }
   }
   // in the chase he runs after the jeep; on the way home he floats after it
   function updateBoss(e, dt) {
@@ -147,13 +160,13 @@ G.Turret = (() => {
     if (mode === 'fly') {
       e.gap += (15 - e.gap) * Math.min(1, dt * 0.5);
       const here = frame(), back = here.dir, right = V(-back.z, 0, back.x).normalize();
-      e.pos.copy(here.pos).addScaledVector(back, -e.gap).addScaledVector(right, Math.sin(t * 0.6) * 6);
+      e.pos.copy(here.pos).addScaledVector(back, -e.gap).addScaledVector(right, Math.sin(t * 0.6 + e.side) * 4 + e.side * 6);
       e.pos.y += Math.sin(t * 1.7) * 1.2 - 1;
       gap = e.gap;
     } else {
       gap = s - e.s;
       e.s += (speed + Math.max(-4, Math.min(8, (gap - 13) * 0.6))) * dt;
-      e.lat = Math.sin(t * 0.7) * 3;
+      e.lat = Math.sin(t * 0.7) * 2 + e.side * 3.5;
       place(e);
     }
     e.phase += dt * 7;
@@ -162,7 +175,7 @@ G.Turret = (() => {
     if (e.swing) swing(e, dt, () => {
       const from = e.pos.clone().setY(e.pos.y + 3.5), to = car.position.clone().setY(car.position.y + 1.5);
       FX.tracer(from, to, 0xff3010, 0.45, 0.2); FX.puff(to, 0xff3010, 3, 0.2); FX.shake(0.35);
-      for (let i = 0; i < 4; i++) { G.Game.state.inv = 0; gotHit(); }
+      for (let i = 0; i < 3; i++) { G.Game.state.inv = 0; gotHit(); }
     });
   }
   function swing(e, dt, strike) {
@@ -192,7 +205,7 @@ G.Turret = (() => {
   }
 
   function buildBarricade(at, tutorial) {
-    const level = G.Game.state.level, hp = tutorial ? 150 : 260 + level * 60;
+    const level = G.Game.state.level, hp = tutorial ? 150 : 200 + level * 30;
     for (let i = -2; i <= 2; i++) {
       const p = Track.at(at, i * 2.5), m = M.barricade();
       m.position.copy(p.pos); m.rotation.y = -p.h; scene.add(m);
@@ -212,13 +225,13 @@ G.Turret = (() => {
   function place(e) { const p = Track.at(e.s, e.lat); e.pos.copy(p.pos); }
   function spawn(type, at, lat, closing) {
     const d = G.ENEMIES[type], level = G.Game.state.level;
-    const hp = type === 'grimdall' ? d.hp + level * 350 : d.hp * (1 + (level - 1) * 0.15);
+    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * (1 + (level - 1) * C.toughness);
     const e = { type, d, s: at, lat, closing, hp, max: hp, phase: rand(0, 6), yaw: 0, pos: V() };
     place(e); enemies.push(e);
     return e;
   }
   function addJeep(at, lat, blocker) {
-    const level = G.Game.state.level, m = M.raider(), hp = 240 + level * 60;
+    const level = G.Game.state.level, m = M.raider(), hp = 190 + level * 30;
     scene.add(m);
     const j = { m, s: at, lat, blocker, hp, max: hp, pos: V(), gap: rand(12, 28), cool: rand(1.5, 3.5), burst: 0, phase: rand(0, 6), riders: [-0.6, 0.6].map(x => ({ type: 'elf', x, pos: V(), yaw: 0, phase: rand(0, 6) })) };
     jeeps.push(j);
@@ -236,14 +249,15 @@ G.Turret = (() => {
     }
   }
   function addUfo() {
-    const level = G.Game.state.level, m = M.ufo(), hp = 130 + level * 35;
+    const level = G.Game.state.level, m = M.ufo(), hp = 100 + level * 22;
     scene.add(m);
     ufos.push({ m, hp, max: hp, pos: V(), gap: 90, goal: rand(20, 40), lat: rand(-16, 16), up: rand(-3, 9), cool: rand(2, 4), phase: rand(0, 6) });
   }
 
   // ---------- hurting things ----------
-  function damage(target, amount, push) {
+  function damage(target, amount, push, bomb) {
     if (target.hp <= 0) return;
+    if (!bomb && feature() === 'armor' && (target.type === 'brute' || target.type === 'snowman')) amount *= 0.35;
     target.hp -= amount;
     if (target.hp > 0) return;
     let i = enemies.indexOf(target);
@@ -273,7 +287,7 @@ G.Turret = (() => {
     if (++hitsTaken % 6 === 0) remind();
   }
   function remind() {
-    if (G.Game.state.bombs > 0 && G.Game.state.t - lastToast > 12) { lastToast = G.Game.state.t; UI.toast('✊ CLOSE YOUR FIST to throw a bomb!'); }
+    if (G.Game.state.bombs > 0 && G.Game.state.t - lastToast > 12) { lastToast = G.Game.state.t; UI.toast(!In.state.fallback ? '✊ CLOSE YOUR FIST to throw a bomb!' : G.Touch.on ? 'Tap 💣 to throw a bomb!' : 'Press SPACE to throw a bomb!'); }
   }
 
   // ---------- enemy behaviour ----------
@@ -291,7 +305,11 @@ G.Turret = (() => {
         if (gap < 20) e.lat -= e.lat * dt * 0.6;          // they squeeze into the gate
         e.lat = Math.max(-11, Math.min(11, e.lat));
         e.phase += dt * e.closing * 2.6;
-        if (gap < 3.8) { place(e); enemies.splice(i, 1); G.Game.breach(e); return; }   // one inside = defeat
+        if (gap < 3.8) {
+          place(e); enemies.splice(i, 1);
+          if (mode === 'city') { G.Game.breach(e); return; }          // one inside = defeat
+          gotHit(); FX.puff(e.pos.clone().setY(e.pos.y + 1), 0xff2030, 2, 0.2); continue;
+        }
       }
       place(e);
       e.yaw = Math.atan2(camera.position.x - e.pos.x, camera.position.z - e.pos.z);
@@ -313,7 +331,7 @@ G.Turret = (() => {
         if (j.burst <= 0) j.burst = 4;
         j.cool = --j.burst > 0 ? 0.11 : rand(1.6, 3.2);
         const from = tmp.set(0, 2.3, 1.9).applyQuaternion(j.m.quaternion).add(j.pos).clone();
-        const hit = Math.random() < 0.3;
+        const hit = Math.random() < 0.2;
         const to = car.position.clone().add(V(rand(-1, 1) * (hit ? 0.4 : 3), rand(1, 2.4), rand(-1, 1) * (hit ? 0.4 : 3)));
         FX.tracer(from, to, 0xff4030, 0.07, 0.09); FX.puff(from, 0xff5020, 0.9, 0.08);
         Snd.play('enemy_gun');
@@ -330,7 +348,7 @@ G.Turret = (() => {
       u.m.position.copy(u.pos); u.m.rotation.y += dt * 2;
       if ((u.cool -= dt) <= 0 && u.gap < 60) {
         u.cool = rand(2, 4);
-        const hit = Math.random() < 0.55;
+        const hit = Math.random() < 0.4;
         const to = car.position.clone().add(V(rand(-1, 1) * (hit ? 0.3 : 4), rand(1, 2.6), rand(-1, 1) * (hit ? 0.3 : 4)));
         FX.tracer(u.pos.clone(), to, 0x50ff90, 0.16, 0.14); FX.puff(u.pos, 0x40ff80, 2, 0.12);
         Snd.play('laser');
@@ -339,10 +357,86 @@ G.Turret = (() => {
     }
   }
 
+  // ---------- what makes each map special ----------
+  function popProp(o) {
+    const list = o.prop === 'lantern' ? lanterns : pinatas, i = list.indexOf(o);
+    if (i < 0) return;
+    list.splice(i, 1); scene.remove(o.m);
+    const p = o.pos.clone();
+    if (o.prop === 'lantern') {
+      FX.explosion(p, 1.3); Snd.play('explosion');
+      for (const group of [enemies, jeeps, ufos]) for (let j = group.length - 1; j >= 0; j--) {
+        const e = group[j];
+        if (e && Math.hypot(e.pos.x - p.x, e.pos.z - p.z) < 12) damage(e, 150, null, true);
+      }
+    } else {
+      const g = G.Game.state;
+      g.bombs = Math.min(C.bombCap, g.bombs + 2); g.player = Math.min(C.maxHp, g.player + 30); g.santa = Math.min(C.maxHp, g.santa + 30);
+      for (const c of [0xff4a80, 0xffd030, 0x40e0ff, 0x60ff70]) FX.burst(p, c, 16, 11, 0.3);
+      Snd.play('build'); UI.toast('🎉 PINATA! Bombs and health');
+    }
+  }
+  function addProp(kind) {
+    const m = new T.Group();
+    if (kind === 'lantern') {
+      W.mesh('sphere', 0xff3a20, 0.75, 0.9, 0.75, 0, 0, 0, m, { emissive: 0xff2a08 });
+      W.mesh('cyl', 0xffc93c, 0.4, 0.2, 0.4, 0, 0.95, 0, m); W.mesh('cyl', 0xffc93c, 0.4, 0.2, 0.4, 0, -0.95, 0, m);
+      W.glow(0xff6a20, 4, m);
+    } else {
+      const cols = [0xff4a80, 0xffd030, 0x40e0ff, 0x60ff70];
+      W.mesh('box', cols[0], 1.5, 0.8, 0.7, 0, 0, 0, m); W.mesh('box', cols[1], 0.5, 1.1, 0.5, 0.8, 0.7, 0, m);
+      for (const x of [-0.55, 0.55]) W.mesh('box', cols[2], 0.28, 0.8, 0.28, x, -0.7, 0, m);
+      W.mesh('cone', cols[3], 0.18, 0.5, 0.18, 0.8, 1.5, 0, m); W.glow(0xffffff, 3, m);
+    }
+    scene.add(m);
+    const o = { prop: kind, m, pos: V(), hp: 1, s: s - rand(18, 34), lat: rand(-4.5, 4.5), t: 0 };
+    (kind === 'lantern' ? lanterns : pinatas).push(o);
+  }
+  function updateFeature(dt) {
+    const f = feature(), t = G.Game.state.t, type = step && step.type;
+    const fighting = !tut && settle <= 0 && (type === 'rear' || type === 'swarm' || type === 'ufo');
+    extraT -= dt;
+    if (f === 'blizzard') {
+      if (fighting && extraT <= 0) { extraT = 13; storm = 5; UI.banner('BLIZZARD!', 'Wait for them to come close', 1800); Snd.play('wave_start'); }
+      storm = Math.max(0, storm - dt);
+      W.setStorm(Math.min(1, storm, (5 - storm) * 1.5));
+    } else if (fighting && extraT <= 0) {
+      if (f === 'lanterns' && mode !== 'fly') { extraT = 3.5; addProp('lantern'); }
+      else if (f === 'pinata') { extraT = 9; addProp('pinata'); }
+      else if (f === 'stampede' && mode !== 'fly') {
+        extraT = 10; UI.banner('STAMPEDE!', '', 1200); Snd.play('wave_start');
+        const d = G.ENEMIES.runner;
+        for (let i = 0; i < 12; i++) spawn('runner', s - rand(42, 52), rand(-5, 5), mode === 'city' ? d.speed * C.citySpeed * 1.4 : speed + 6);
+      } else if (f === 'lightning') {
+        const targets = enemies.concat(jeeps, ufos);
+        extraT = 2.6;
+        if (targets.length) {
+          const e = targets[Math.floor(rand(0, targets.length))], p = e.pos.clone();
+          FX.tracer(p.clone().add(V(rand(-6, 6), 40, rand(-6, 6))), p, 0xbfe0ff, 0.5, 0.18); FX.puff(p.clone().setY(p.y + 1), 0xcfe8ff, 9, 0.2); FX.shake(0.25); Snd.play('explosion', 0.5);
+          damage(e, e.type === 'grimdall' ? 90 : 220, null, true);
+          for (const n of enemies.slice()) if (n !== e && n.pos.distanceTo(p) < 5) damage(n, 80, null, true);
+        }
+      }
+    }
+    for (const list of [lanterns, pinatas]) for (let i = list.length - 1; i >= 0; i--) {
+      const o = list[i]; o.t += dt;
+      if (mode === 'city') o.pos.copy(Track.at(o.s, o.lat).pos);
+      else {
+        const here = frame(), back = here.dir;
+        const gap = Math.max(14, Math.min(34, s - o.s));
+        o.pos.copy(here.pos).addScaledVector(back, -gap);
+        o.pos.x += o.lat * -back.z; o.pos.z += o.lat * back.x;
+      }
+      o.pos.y += (o.prop === 'lantern' ? 2.2 : 3.6) + Math.sin(t * 2 + o.lat) * 0.3;
+      o.m.position.copy(o.pos); o.m.rotation.y = t + o.lat;
+      if (o.t > 11) { scene.remove(o.m); list.splice(i, 1); }
+    }
+  }
+
   // ---------- gun and bombs ----------
   const roll = base => base * rand(1 - C.damageSpread, 1 + C.damageSpread);
   let numberT = 0, numberSum = 0;
-  const mid = (o, out) => out.copy(o.pos).setY(o.pos.y + (o.type ? o.d.scale * 1.1 : o.m && jeeps.includes(o) ? 1.5 : ufos.includes(o) ? 0 : 1.1));
+  const mid = (o, out) => out.copy(o.pos).setY(o.pos.y + (o.prop ? 0 : o.type ? o.d.scale * 1.1 : o.m && jeeps.includes(o) ? 1.5 : ufos.includes(o) ? 0 : 1.1));
 
   // every bullet is a small explosion: full damage to the target, part of it to whatever is close
   function shoot(point, target) {
@@ -360,6 +454,7 @@ G.Turret = (() => {
     numberSum += main;
     if (numberT <= 0) { numberT = 0.14; G.Game.number(Math.round(numberSum), point); numberSum = 0; }
     Snd.play('hit');
+    if (target.prop) return popProp(target);
     if (isBlock) { if (!(tut)) hitBlock(target, main); }   // while learning, only bombs break it
     else damage(target, main);
   }
@@ -385,7 +480,7 @@ G.Turret = (() => {
       FX.explosion(p, 1.6); Snd.play('explosion'); G.Game.state.hitStop = 0.08;
       for (const list of [enemies, jeeps, ufos]) for (let j = list.length - 1; j >= 0; j--) {
         const e = list[j];
-        if (e && e.pos.distanceTo(p) < 13) damage(e, roll(170), e.pos.clone().sub(p).setY(0).normalize().multiplyScalar(11).setY(12));
+        if (e && e.pos.distanceTo(p) < 13) damage(e, roll(190), e.pos.clone().sub(p).setY(0).normalize().multiplyScalar(11).setY(12), true);
       }
       blocks.slice().forEach(k => { if (k.pos.distanceTo(p) < 13) hitBlock(k, 100); });
       if (tut && tut.step) tut.bombs++;
@@ -416,6 +511,7 @@ G.Turret = (() => {
       for (const j of jeeps) consider(j, 1.8);
       for (const u of ufos) consider(u, 2.4);
       for (const b of blocks) consider(b, 1.4);
+      for (const o of lanterns.concat(pinatas)) consider(o, 1.2);
     }
     const aim = lock ? lock.point : ray.ray.at(40, V());
     UI.reticle(ready, ndc.x, ndc.y, !!lock);
@@ -450,11 +546,14 @@ G.Turret = (() => {
   }
 
   // ---------- the first lesson ----------
-  const LESSON = [
+  const CAMERA_LESSON = [
     ['head', 'TURN YOUR HEAD to aim — the gun fires by itself'],
-    ['fist', 'CLOSE YOUR FIST — throw a bomb at the barricade'],
+    ['fist', 'Show an OPEN HAND, then CLOSE it — bomb the barricade'],
     ['again', 'OPEN your hand, then CLOSE it again']
   ];
+  const KEY_LESSON = [['head', 'ARROW KEYS aim — the gun fires by itself'], ['fist', 'Press SPACE to bomb the barricade'], ['again', 'Press SPACE once more']];
+  const TOUCH_LESSON = [['head', 'DRAG to aim — the gun fires by itself'], ['fist', 'Tap 💣 to bomb the barricade'], ['again', 'Tap 💣 once more']];
+  const lesson = () => !In.state.fallback ? CAMERA_LESSON : G.Touch.on ? TOUCH_LESSON : KEY_LESSON;
   function updateTutorial(dt) {
     const g = G.Game.state, ready = In.state.face || In.state.fallback;
     if (!ready) { UI.gesture('head'); return; }
@@ -464,12 +563,12 @@ G.Turret = (() => {
       UI.banner('LESSON 1 · AIM', 'Shoot the elves', 2400);
     }
     tut.t += dt;
-    UI.gesture(LESSON[tut.step][0]);
+    UI.gesture(lesson()[tut.step][0]);
     const passed = tut.step === 0 ? !enemies.length && tut.t > 1.5 : tut.bombs >= tut.step;
     if (!(In.take('confirm') && tut.t > 0.5) && !passed) return;
     tut.step++; tut.t = 0; Snd.play('wave_clear');
-    if (tut.step === 1) { g.bombs = Math.max(g.bombs, 2); enemies.length = 0; UI.banner('LESSON 2 · BOMB', 'Make a fist', 2400); }
-    else if (tut.step === 2 && blocks.length) { g.bombs = Math.max(g.bombs, 1); UI.banner('ONE MORE!', 'Open your hand, then fist again', 2400); }
+    if (tut.step === 1) { g.bombs = Math.max(g.bombs, 2); enemies.length = 0; UI.banner('LESSON 2 · BOMB', In.state.fallback ? 'Throw a bomb' : 'Open hand, then fist', 2400); }
+    else if (tut.step === 2 && blocks.length) { g.bombs = Math.max(g.bombs, 1); UI.banner('ONE MORE!', In.state.fallback ? 'Throw one more' : 'Open your hand, then fist again', 2400); }
     else {
       tut = null; UI.gesture(null); blocks.slice().forEach(b => hitBlock(b, 1e6)); enemies.length = 0;
       g.bombs = Math.max(g.bombs, C.bombStart);
@@ -497,7 +596,7 @@ G.Turret = (() => {
         if (!tut && !blocks.length && !jeeps.length && s > barS + 9) { enemies.length = 0; endStep(); }
       } else if (type === 'rear') {
         if (step.left > 0 && settle <= 0 && (spawnT -= dt) <= 0) { spawnT = 1.1; step.left--; addJeep(s - rand(55, 70), rand(-4, 4)); }
-        if (!step.left && !jeeps.length && !boss()) endStep();
+        if (!step.left && !jeeps.length && !ufos.length && !boss()) endStep();
       } else if (index >= steps.length) {
         const left = goal() - s;
         want = Math.max(0, Math.min(mode === 'chase' ? 75 : 30, left * 0.9 + 4));   // road is clear: full speed
@@ -505,14 +604,14 @@ G.Turret = (() => {
       }
     } else if (mode === 'city' && type === 'swarm') {
       if (step.left > 0 && settle <= 0) {
-        spawnT += dt * Math.min(16, 8 + index * 3) * Math.min(1.4, G.Game.diff());
+        spawnT += dt * Math.min(11, 5 + index * 2) * Math.min(1.4, G.Game.diff());
         while (spawnT >= 1 && step.left > 0) {
           spawnT--; if (enemies.length >= C.swarmCity) break;
           const kind = pickType(), d = G.ENEMIES[kind]; step.left--;
-          spawn(kind, s - rand(48, 68), rand(-11, 11), d.speed * rand(0.85, 1.15) * Math.min(1.35, G.Game.diff()));
+          spawn(kind, s - rand(46, 62), rand(-11, 11), d.speed * rand(0.85, 1.15) * C.citySpeed * Math.min(1.3, G.Game.diff()));
         }
       }
-      if (!step.left && !enemies.length) endStep();
+      if (!step.left && !enemies.length && !ufos.length) endStep();
     } else if (mode === 'fly' && type === 'ufo') {
       if (step.left > 0 && settle <= 0 && (spawnT -= dt) <= 0) { spawnT = 0.9; step.left--; addUfo(); }
       if (!step.left && !ufos.length && !boss()) endStep();
@@ -536,12 +635,13 @@ G.Turret = (() => {
     drawVehicles(t);
     if (mode === 'chase' || mode === 'fly') seatSanta();
     if (mode === 'fly') for (const w of car.userData.wheels) { const p = w.wheel.getWorldPosition(V()); FX.puff(p.setY(p.y - 0.8), 0xff8a20, rand(0.7, 1.4), 0.2); }
-    Snd.loop('jeep_engine', mode !== 'fly' && speed > 1); Snd.loop('rocket', mode === 'fly');
+    
 
     phi += (phiGoal - phi) * Math.min(1, dt * 3);          // smooth swing between front and back
     lookAtBar += ((type === 'front' && blocks.length ? 1 : 0) - lookAtBar) * Math.min(1, dt * 2.5);
     updateEnemies(dt);
     if (g.mode !== mode) return;                            // the gate was breached
+    updateFeature(dt);
     updateJeeps(dt);
     updateUfos(dt);
     aimAndFire(dt);
@@ -583,11 +683,15 @@ G.Turret = (() => {
     },
     stopSounds() { Snd.loop('gun', false); },
     get done() { return done; },
-    get boss() { const b = boss(); return b ? b.hp / b.max : null; },
+    get storm() { return Math.max(0, Math.min(1, storm, (5 - storm) * 1.5)); },
+    get boss() {
+      const all = enemies.filter(e => e.type === 'grimdall');
+      return all.length ? all.reduce((n, e) => n + e.hp, 0) / all.reduce((n, e) => n + e.max, 0) : null;
+    },
     get hint() {
-      if (tut) return In.state.face || In.state.fallback ? LESSON[tut.step][1] : 'Look straight at the camera…';
+      if (tut) return In.state.face || In.state.fallback ? lesson()[tut.step][1] : 'Look straight at the camera…';
       const text = step ? { front: 'CLEAR THE PATH', rear: 'RAIDERS BEHIND YOU', swarm: 'HOLD THE GATE', ufo: 'SHOOT DOWN THE UFOs' }[step.type] : '';
-      return In.state.fallback ? text + (text ? '  ·  ' : '') + 'arrows aim, B bomb' : text;
+      return In.state.fallback ? text + (text ? '  ·  ' : '') + (G.Touch.on ? 'drag to aim, tap 💣' : 'arrows aim, SPACE bomb') : text;
     },
     get timer() {
       if (mode === 'city' || mode === 'fly') return 'WAVE ' + Math.min(index + 1, steps.length) + ' / ' + steps.length;

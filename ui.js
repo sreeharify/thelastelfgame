@@ -62,7 +62,7 @@ G.UI = (() => {
   function gesture(kind) {
     if (cache.gesture === kind) return;
     cache.gesture = kind;
-    $('gesture').className = kind ? kind : 'hidden';
+    $('gesture').className = kind ? kind + (G.Input.state.fallback && kind !== 'move' ? ' keys' : '') : 'hidden';
   }
   function boss(share) {
     $('boss').classList.toggle('hidden', share == null);
@@ -85,8 +85,8 @@ G.UI = (() => {
   function screen(o) {
     $('banner').classList.remove('show');
     const card = document.querySelector('.card');
-    card.className = 'card' + (o.map ? ' map' : '') + (o.art ? ' art' : '') + (o.credits ? ' menu' : '');
-    $('screen').className = (o.art ? 'art' : '') + (o.map ? ' mapbg' : '');
+    card.className = 'card' + (o.levels ? ' levels' : '') + (o.art ? ' art' : '') + (o.credits ? ' menu' : '');
+    $('screen').className = (o.art ? 'art' : '') + (o.levels ? ' mapbg' : '');
     $('screenTag').textContent = o.tag || '';
     $('screenTitle').innerHTML = o.title || '';
     $('screenText').textContent = o.text || '';

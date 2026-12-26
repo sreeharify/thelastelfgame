@@ -152,15 +152,15 @@ G.Track = (() => {
 
   const outsideBase = p => Math.hypot(p.x, p.z) > BASE_R + 4;
 
-  const palmLand = () => W.theme.trees === 'palm';
+  const snowy = () => !!W.theme.snowy;
   function scenery() {
     const trees = [[], [], [], []], rocks = [], canes = [];
     for (let s = 0; s < marks.length - 3; s += 3) {
       const inCity = s > marks.city - 90;
       for (const side of [-1, 1]) {
         const e = at(s, side * (HALF + 0.6)).pos;
-        if (!palmLand() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
-        if (s < marks.city && Math.random() < (palmLand() ? 0.3 : 0.65)) {
+        if (snowy() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
+        if (s < marks.city && Math.random() < ({ palm: 0.3, acacia: 0.25, birch: 0.45, sakura: 0.45 }[W.theme.trees] || 0.65)) {
           const p = at(s, side * rand(11, 46)).pos;
           if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
         }
@@ -170,6 +170,15 @@ G.Track = (() => {
         }
       }
     }
+    // the landmark of this map, every so often
+    const kind = W.theme.landmark, marks_ = [], span = kind === 'torii';
+    for (let s = 90, n = 0; s < marks.city - 100; s += span ? 150 : 75, n++) {
+      const side = n % 2 ? 1 : -1, a = at(s), p = at(s, span ? 0 : side * rand(10.5, 13)).pos;
+      if (!outsideBase(p) || Math.hypot(p.x, p.z) < BASE_R + 14 || (!span && clearance(p.x, p.z) < 9.5)) continue;
+      p.y = span ? a.pos.y : height(p.x, p.z) - 0.3;
+      marks_.push({ pos: p, s: 1, r: span ? -a.h : -a.h - side * Math.PI / 2 });
+    }
+    instances(G.Maps.landmark(kind), marks_);
     const cane = new T.Group(); G.Assets.mesh('cane', cane);
     instances(cane, canes);
     trees.forEach((list, kind) => instances(W.pine(1, kind), list));
@@ -179,8 +188,8 @@ G.Track = (() => {
   const single3 = (name, size) => { const g = new T.Group(); G.Assets.mesh(name, g, 0, 0, 0, size); return g; };
 
   function city() {
-    const gateS = marks.city + 10, desert = palmLand();
-    const stone = desert ? 0xd9b07a : 0x8892ab, stone2 = desert ? 0xc29462 : 0x6d7894;
+    const gateS = marks.city + 10, th = W.theme, warm = !th.snowy;
+    const stone = th.wall ? th.wall[0] : 0x8892ab, stone2 = th.wall ? th.wall[1] : 0x6d7894;
     const town = new T.Group();                 // every building is joined into one shape
     const place = (model, s, lat) => {
       const p = at(s, lat).pos;
@@ -193,8 +202,8 @@ G.Track = (() => {
     const gate = new T.Group(), p = at(gateS);
     for (const side of [-1, 1]) {
       W.mesh('box', stone, 4, 11, 4, side * 10, 5.5, 0, gate);
-      if (desert) W.mesh('sphere', 0x1f8a8a, 2.6, 3, 2.6, side * 10, 11, 0, gate);
-      else W.mesh('cone', 0xc4161c, 3.4, 3, 3.4, side * 10, 12.5, 0, gate);
+      if (warm) W.mesh('sphere', th.roof, 2.6, 3, 2.6, side * 10, 11, 0, gate);
+      else W.mesh('cone', th.roof || 0xc4161c, 3.4, 3, 3.4, side * 10, 12.5, 0, gate);
       W.mesh('box', stone2, 26, 6, 1.6, side * 25, 3, 0, gate);
       W.glow(0xffa030, 5, gate, side * 8, 8, -2);
       for (const z of [-2.1, 2.1]) G.Assets.mesh('wreath', gate, side * 10, 6, z, 4);
@@ -208,8 +217,8 @@ G.Track = (() => {
     // festive guards at the gate
     for (const side of [-1, 1]) {
       place(single3('nutcracker', 5), gateS - 3, side * 8.2);
-      place(desert ? W.pine(1.3, 2) : single3('treeX', 3.4), gateS - 9, side * 13);
-      place(desert ? W.pine(1.1, 0) : single3('snowman', 2.4), gateS - 16, side * 11);
+      place(warm ? W.pine(1.3, 2) : single3('treeX', 3.4), gateS - 9, side * 13);
+      place(warm ? G.Maps.landmark(th.landmark) : single3('snowman', 2.4), gateS - 16, side * 11);
     }
     town.updateMatrixWorld(true);
     const panes = [], solid = [];

@@ -17,7 +17,9 @@ G.Game = (() => {
   };
   const region = () => G.REGIONS.find(r => r.id === g.region);
   const diff = () => 1 + (g.level - 1) * C.difficultyStep;
-  const bombCap = () => Math.min(C.bombCapMax, C.bombCap + g.level - 1);
+  const quick = () => !cleared().length;                // the first delivery is a short tour of everything
+  const bossHp = () => quick() ? 420 : 500 + g.level * 90;
+  const bombCap = () => C.bombCap;
   const isTurret = m => m === 'rush' || m === 'chase' || m === 'city' || m === 'fly';
   const playing = m => isTurret(m) || m === 'base';
 
@@ -46,7 +48,8 @@ G.Game = (() => {
     const fov = from.fov + (want.fov - from.fov) * k;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     G.Turret.gun.visible = view === 'turret' && blend > 0.75;
-    scene.fog.density = view === 'base' ? 0.006 : view === 'menu' ? 0.006 : 0.0095;
+    const storm = view === 'turret' ? G.Turret.storm : 0;
+    scene.fog.density = view === 'base' ? 0.0048 : view === 'menu' ? 0.006 : 0.0095 + storm * 0.028;
   }
 
   // ---------- worlds ----------
@@ -188,7 +191,6 @@ G.Game = (() => {
       view = 'turret';
       stageTrack(mode === 'rush' ? 'drive' : mode === 'fly' ? 'fly' : mode + '_' + g.region);
     }
-    Snd.loop('wind', true);
     flyTo(mode === 'base' ? 2.4 : 1.6, mode === 'base' ? 8 : 0);
     UI.banner(INTRO[mode][0], INTRO[mode][1], 3000);
   }
@@ -216,35 +218,37 @@ G.Game = (() => {
   }
 
   function continueGame() {
-    g.score = +read('score', 0); g.kills = 0; g.bombs = C.bombStart; g.charge = 0; g.level = cleared().length + 1;
+    g.score = +read('score', 0); g.kills = 0; g.bombs = C.bombStart; g.charge = 0; g.level = Math.min(G.REGIONS.length, cleared().length + 1);
     travel('pole', toBase);
   }
 
-  // Santa asks where to go. Two regions to start, two more for every one delivered.
+  // Santa asks where to go. Two levels to start, two more for every one delivered.
   function map(then) {
     const done = cleared(), open = 2 + done.length * 2;
     g.mode = 'map'; UI.showHud(false); UI.reticle(false); In.setTracking(false); Snd.stopLoops(); Snd.music('map');
-    const playable = G.REGIONS.filter(r => r.theme);
-    const all = playable.every(r => done.includes(r.id));
+    const all = done.length >= G.REGIONS.length;
     UI.screen({
-      map: true, tag: 'WORLD MAP · ' + done.length + ' / ' + G.REGIONS.length + ' DELIVERED',
+      levels: true, tag: done.length + ' / ' + G.REGIONS.length + ' DELIVERED',
       title: all ? 'CHRISTMAS IS DONE!' : 'WHERE TO, COMMANDER?',
-      text: all ? 'Every open region has its presents. New regions are coming; replay any map, tougher than before.' : '"Which part of the world shall we deliver to first?" · Santa',
+      text: all ? 'Every child has a present. Replay any level you like.' : '"Which part of the world shall we deliver to next?" · Santa',
       buttons: G.REGIONS.map((r, i) => {
-        const unlocked = i < open, ready = unlocked && !!r.theme;
-        const mark = done.includes(r.id) ? '✔ ' : !unlocked ? '🔒 ' : !r.theme ? '… ' : '★ ';
-        return [`${mark}${r.name}${unlocked && r.theme ? `<small>${r.blurb}</small>` : unlocked ? '<small>Coming soon</small>' : ''}`,
-          () => { g.region = r.id; UI.hideScreen(); then(); },
-          { off: !ready, cls: 'place' + (ready ? '' : ' off'), style: `left:${r.at[0]}%;top:${r.at[1]}%` }];
+        const unlocked = i < open || done.includes(r.id), stars = +read('stars_' + r.id, 0);
+        const html = `<div class="cover" style="background-image:url('${r.cover}.png'),url('${G.Maps.cover(r)}')"></div>` +
+          `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}` +
+          `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}${unlocked ? `<small>${r.blurb}</small>` : ''}</span>`;
+        return [html, () => { g.region = r.id; g.level = i + 1; UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') }];
       })
     });
   }
+
+  // how much road lies between you and the city
+  const chaseFrom = () => Math.max(Track.marks.start + 90, Track.marks.city - (quick() ? 700 : 1000));
 
   function afterBase() {
     write('score', Math.floor(g.score));
     G.Base.board();
     map(() => travel(g.region, () => {
-      cine(done => { Cine.depart(region().name, done); flyTo(1.4); }, () => next('chase', { from: Track.marks.start + 90 }));
+      cine(done => { Cine.depart(region().name, chaseFrom(), done); flyTo(1.4); }, () => next('chase', { from: chaseFrom() }));
     }));
   }
 
@@ -255,12 +259,12 @@ G.Game = (() => {
     const done = cleared(), first = !done.includes(g.region);
     if (first) done.push(g.region);
     write('cleared', done.join(',')); write('score', Math.floor(g.score));
+    write('stars_' + g.region, Math.max(stars, +read('stars_' + g.region, 0)));
     if (g.score > +read('best', 0)) write('best', Math.floor(g.score));
-    g.level = done.length + 1;
     g.mode = 'result'; UI.showHud(false); In.setTracking(false); Snd.stopLoops(); Snd.music('win');
     UI.screen({
       tag: region().name.toUpperCase() + ' · DELIVERED', title: 'MERRY CHRISTMAS!',
-      text: first ? 'Two more places just opened on the map. The next night will be tougher.' : 'Delivered again.',
+      text: first ? 'New levels just opened. Higher levels are tougher.' : 'Delivered again.',
       stats: `<div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>Health bonus +${bonus}<br>Elves defeated ${g.kills}<br>Score <b>${Math.floor(g.score)}</b>`,
       buttons: [['BACK TO BASE', () => { g.bombs = C.bombStart; g.charge = 0; next('base'); }], ['MENU', menu]]
     });
@@ -275,11 +279,21 @@ G.Game = (() => {
       tag: 'MISSION FAILED', title: 'TRY AGAIN', text: reason,
       stats: `Score <b>${Math.floor(g.score)}</b><br>Best ${read('best', 0)}`,
       buttons: [
-        ['RETRY STAGE', () => { UI.blood(false); FX.clear(); g.score = g.stageScore; g.bombs = g.stageBombs; next(stage, stage === 'chase' ? { from: Track.marks.start + 90 } : {}); }],
+        ['RETRY STAGE', () => { UI.blood(false); FX.clear(); g.score = g.stageScore; g.bombs = g.stageBombs; next(stage, stage === 'chase' ? { from: chaseFrom() } : {}); }],
         ['MENU', menu]
       ]
     });
   }
+
+  // ---------- full screen ----------
+  let wantFull = false;
+  function goFull() {
+    const el = document.documentElement;
+    if (!wantFull || document.fullscreenElement || !el.requestFullscreen) return;
+    el.requestFullscreen().then(() => { if (G.Touch.on && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); }).catch(() => {});
+  }
+  addEventListener('keydown', e => { if (e.code !== 'Escape') goFull(); });
+  addEventListener('pointerdown', goFull);
 
   // ---------- title and menu ----------
   function title() {
@@ -306,30 +320,39 @@ G.Game = (() => {
     UI.screen({ tag: 'YOUR PROGRESS WILL BE DELETED', title: titleText, buttons: [['KEEP IT', menu], ['YES, ERASE', then]] });
   }
 
-  // the game waits here until the camera is allowed
-  function cameraGate(failed) {
+  function headphones() {
     g.mode = 'boot';
     UI.screen({
-      tag: 'MOTION CAPTURE GAME',
-      title: failed ? 'NO CAMERA' : 'ALLOW YOUR CAMERA',
-      text: failed ? 'The camera or motion capture could not start. Allow the camera in the address bar and check your internet.'
-        : 'Your head aims the gun and your fist throws bombs. Press "Allow" in the browser. Nothing is recorded or sent anywhere.',
-      stats: failed ? '' : 'Waiting for camera…',
-      buttons: failed ? [['TRY AGAIN', askCamera], ['USE ARROW KEYS', () => { In.useKeyboard(); title(); }]] : [['WAITING…', () => {}, { off: true }]]
+      tag: 'FOR THE BEST EXPERIENCE', title: '🎧<br>WEAR HEADPHONES',
+      buttons: [["I'M READY", () => { wantFull = true; goFull(); askCamera(); }]]
+    });
+  }
+  // the game waits here until the camera is allowed. No way around it while there is a camera.
+  function cameraGate(problem) {
+    g.mode = 'boot';
+    UI.screen({
+      tag: 'YOUR CAMERA IS THE CONTROLLER',
+      title: '📷<br>TURN ON CAMERA',
+      text: 'Head aims 🙂  Fist throws bombs ✊\nYou can\'t play without it. Nothing is recorded.',
+      stats: problem || 'Press <b>ALLOW</b> in your browser',
+      buttons: problem ? [['TRY AGAIN', askCamera]] : [['WAITING…', () => {}, { off: true }]]
     });
   }
   async function askCamera() {
-    cameraGate(false);
-    const ok = await In.request();
+    cameraGate();
+    const result = await In.request();
     if (g.mode !== 'boot') return;
-    if (ok) title(); else cameraGate(true);
+    if (result === 'ok' || result === 'keyboard') title();
+    else cameraGate(result === 'denied'
+      ? 'Camera is blocked. Allow it from the icon in the address bar, close other apps using it, then try again.'
+      : 'Motion capture could not load. Check your internet and try again.');
   }
 
   function togglePause() {
     if (!playing(g.mode)) return;
     g.paused = !g.paused;
     if (g.paused) { Snd.stopLoops(); UI.screen({ tag: 'GAME PAUSED', title: 'PAUSED', buttons: [['RESUME', togglePause], ['QUIT', menu]] }); }
-    else { UI.hideScreen(); In.take('bomb'); In.take('confirm'); Snd.loop('wind', true); }
+    else { UI.hideScreen(); In.take('bomb'); In.take('confirm'); }
   }
 
   const STEPS = { rush: 0, base: 1, chase: 2, city: 3, fly: 4 };
@@ -359,6 +382,7 @@ G.Game = (() => {
     const real = Math.max(0, (now - last) / 1000);
     let dt = Math.min(0.05, real); last = now;
     In.update(dt, now);
+    G.Touch.update(g.paused ? '' : g.mode, !g.paused && isTurret(g.mode));
     Snd.update(dt);
     Title.draw(dt);
     if (In.take('pause')) togglePause();
@@ -413,13 +437,16 @@ G.Game = (() => {
   }
 
   addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('resize', () => { if (G.Touch.on && innerHeight > innerWidth && !g.paused) togglePause(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && !g.paused) togglePause(); });
-  setTimeout(() => {
+  // called by the loading screen once everything is in
+  function start() {
     newWorld('pole'); camera.position.set(0, 30, 60); camera.lookAt(0, 0, 0);
     Title.show(true, false); Title.preload();
+    last = performance.now();
     requestAnimationFrame(loop);
-    askCamera();
-  });
+    headphones();
+  }
 
-  return { state: g, diff, region, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
+  return { start, state: g, diff, region, quick, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
 })();

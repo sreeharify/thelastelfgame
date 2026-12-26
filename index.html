@@ -2,18 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>The Last Elf</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
+<div id="loader">
+  <div class="name">THE LAST ELF</div>
+  <div class="bar"><i id="loadFill"></i></div>
+  <div id="loadPct">0%</div>
+  <ul id="loadSteps"></ul>
+  <div id="loadText">Loading…</div>
+  <button id="loadRetry" hidden>TRY AGAIN</button>
+</div>
+<div id="rotate">📱↻<p>Turn your phone sideways</p></div>
 <canvas id="game"></canvas>
 <div id="title"><img id="titleImg" alt=""><h1 id="titleText">THE<br>LAST ELF</h1><canvas id="titleFx"></canvas><div id="pressEnter">PRESS ENTER</div></div>
 <div id="vignette"></div>
 
 <div id="story" class="hidden">
   <div id="book"><div id="pageUnder"></div><div id="turnShadow"></div><div id="leaf"></div></div>
-  <div id="pageInfo"><span id="pageNo"></span> · ENTER to turn the page</div>
+  <div id="pageInfo"><span id="pageNo"></span> · <span id="turnHow">ENTER</span> to turn the page</div>
 </div>
 
 <div id="hud" class="hidden">
@@ -35,9 +44,11 @@
   <div id="bombBox" class="panel">
     <div id="bombSlots"></div>
     <div id="bombBar"><div id="bombFill"></div></div>
-    <small>CLOSE FIST to throw · open to re-arm</small>
+    <small id="bombHelp">CLOSE FIST to throw · open to re-arm</small>
   </div>
   <div id="gesture" class="hidden">
+    <div class="keycaps"><b>▲</b><b>◀</b><b>▼</b><b>▶</b></div>
+    <div class="spacecap"><b>SPACE</b></div>
     <svg class="head" viewBox="0 0 160 150">
       <path class="arrow" d="M34 30 Q80 -2 126 30 M34 30 l2 -14 M34 30 l14 0 M126 30 l-2 -14 M126 30 l-14 0"/>
       <path class="body" d="M28 150 Q32 110 64 104 L96 104 Q128 110 132 150 Z"/>
@@ -48,6 +59,9 @@
       <g class="shut"><path class="body" d="M54 144 L46 108 Q36 82 50 68 q4 -16 18 -10 q8 -12 20 -2 q12 -8 20 4 q16 -2 16 18 l-4 34 L106 144 Z"/><path class="line" d="M68 60 v24 M88 58 v26 M108 62 v24 M46 94 q22 -8 44 4"/><text x="80" y="124">CLOSE</text></g>
     </svg>
   </div>
+  <div id="stick" class="hidden"><i></i></div>
+  <button id="bombBtn" class="hidden">💣</button>
+  <button id="pauseBtn" class="hidden">❚❚</button>
   <div id="santaArrow" class="hidden">🎅</div>
   <div id="timer" class="pill">60</div>
   <div id="hint" class="pill"></div>
@@ -57,7 +71,7 @@
 <div id="popups"></div>
 <div id="banner"><h2></h2><p></p></div>
 <div id="toast"></div>
-<div id="cinema"><div class="bar top"></div><div class="bar bottom"></div><div id="cineText"><h2 id="cineTitle"></h2><p id="cineSub"></p></div><small>ENTER to skip</small></div>
+<div id="cinema"><div class="bar top"></div><div class="bar bottom"></div><div id="cineText"><h2 id="cineTitle"></h2><p id="cineSub"></p></div></div>
 
 <div id="phone">
   <div class="screen">
@@ -65,7 +79,7 @@
     <div class="siren">🚨</div>
     <div class="kicker">EMERGENCY ALERT</div>
     <h3>NORTH POLE<br>UNDER ATTACK</h3>
-    <p>Evil elves have broken in. Santa is in danger. All bodyguards report to base now.</p>
+    <p>Evil elves have broken in. Santa is in danger. You are his last bodyguard. Get to base now!</p>
     <div class="from">Sent by: Santa 🎅</div>
   </div>
 </div>
@@ -89,7 +103,7 @@
     <div id="screenStats"></div>
     <div id="buttons" class="buttons"></div>
     <div class="keys">Click, or ← → and ENTER · P pause · C re-centre head</div>
-    <div id="credits">Models (modified): Santa by ktosnapewno13242, Elf Mage by micaelsampaio and Demon by Christopher. campos, CC BY 4.0 · Kenney Holiday Kit · soresa-assets</div>
+    <div id="credits">Models (modified): Santa by ktosnapewno13242, Elf Mage by micaelsampaio and Demon by Christopher. campos, CC BY 4.0 · Kenney Holiday Kit &amp; UI Audio · soresa-assets</div>
   </div>
 </div>
 
@@ -98,22 +112,6 @@
   <div id="camStatus">Starting camera…</div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-<script src="config.js?v=5"></script>
-<script src="audio.js?v=5"></script>
-<script src="input.js?v=5"></script>
-<script src="ui.js?v=5"></script>
-<script src="world.js?v=5"></script>
-<script src="assets.js?v=5"></script>
-<script src="meshes.js?v=5"></script>
-<script src="models.js?v=5"></script>
-<script src="effects.js?v=5"></script>
-<script src="swarm.js?v=5"></script>
-<script src="track.js?v=5"></script>
-<script src="turret.js?v=5"></script>
-<script src="base.js?v=5"></script>
-<script src="title.js?v=5"></script>
-<script src="cine.js?v=5"></script>
-<script src="game.js?v=5"></script>
+<script src="boot.js?v=8"></script>
 </body>
 </html>

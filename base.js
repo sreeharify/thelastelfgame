@@ -14,6 +14,7 @@ G.Base = (() => {
   const SPOTS = [[-25, 1], [-31, -10], [-31, 12], [-25, -20], [-40, -13], [-40, 15], [-25, 22], [-34, -23], [-47, -21], [-47, -5], [-39, 1], [-47, 8], [-47, 24], [-34, 24], [-6, 17]];
   const depth = i => Math.floor(Math.log2(i + 1));
 
+  const touch = document.body.classList.contains('mobile');
   const env = new T.Group(), hero = M.commander(), santa = M.santa();
   const coins = M.coinPile(hero);
   const enemies = [], loose = [], gifts = [], pads = [], shells = [], flying = [], fx = [];
@@ -122,15 +123,15 @@ G.Base = (() => {
     show();
     scene.add(hero, line);
     hero.position.set(-12, 0, 11);
-    phase = 'defend'; wave = 0; waves = 3 + Math.min(2, Math.floor((G.Game.state.level - 1) / 2));
-    queued = 0; restT = 4; fireT = 0; payT = 0; loaded = 0; warned = 0;
+    phase = 'defend'; wave = 0; waves = G.Game.state.level >= 6 && !G.Game.quick() ? 3 : 2;
+    queued = 0; restT = 3; fireT = 0; payT = 0; loaded = 0; warned = 0;
     tut = tutorial ? { step: 0, t: 0, moved: 0 } : null;
     if (tutorial && save.coins < 16) save.coins = 16;
     ai = { state: 'wait', t: 0, gift: null, walk: 0, scared: false };
     G.Turret.pile.set(0);
     In.setTracking(false);
     coins.set(save.coins);
-    UI.banner('PROTECT SANTA!', 'while he loads the presents', 3600);
+    UI.banner('PROTECT SANTA!', 'Stay close and guard him while he loads the presents', 3600);
   }
 
   // stay inside the base and out of the workshop
@@ -151,21 +152,21 @@ G.Base = (() => {
   function startWave() {
     wave++;
     const level = G.Game.state.level;
-    queued = tut ? 8 : 16 + wave * 9 + (level - 1) * 8;
+    queued = tut ? 6 : G.Game.quick() ? 8 + wave * 5 : 10 + wave * 5 + level * 2;
     spawnT = 0;
-    for (let i = 0; i < 3; i++) addGift();
+    for (let i = 0; i < 2; i++) addGift();
     UI.banner('WAVE ' + wave + ' / ' + waves, 'They are coming out of the woods', 2200); Snd.play('wave_start');
     if (!tut && G.Game.bossWave()) spawn('grimdall', -56, rand(-12, 12));
   }
   function addGift() {
     const m = M.gift3d(Math.floor(rand(0, 3)), 0.95);
-    m.position.set(rand(-40, -22), 0.6, rand(-20, 20));
+    m.position.set(rand(-32, -21), 0.6, rand(-14, 14));
     W.glow(0xffe27a, 2.6, m); scene.add(m); gifts.push({ m });
   }
   function spawn(type, x, z) {
     const g = G.Game.state, d = G.ENEMIES[type];
-    const hp = type === 'grimdall' ? d.hp + g.level * 350 : d.hp * (1 + (g.level - 1) * 0.15);
-    enemies.push({ type, d, pos: V(x, 0, z), hp, max: hp, speed: d.speed * Math.min(1.5, G.Game.diff()) * (tut ? 0.75 : 1), phase: rand(0, 6), yaw: 0, side: Math.random() < 0.5 ? 1 : -1, cool: 0, lunge: 0 });
+    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * (1 + (g.level - 1) * C.toughness);
+    enemies.push({ type, d, pos: V(x, 0, z), hp, max: hp, speed: d.speed * Math.min(1.4, G.Game.diff()) * (tut ? 0.65 : 0.85), phase: rand(0, 6), yaw: 0, side: Math.random() < 0.5 ? 1 : -1, cool: 0, lunge: 0 });
   }
 
   function damage(e, n) {
@@ -334,7 +335,7 @@ G.Base = (() => {
       ai.scared = false;
       if (ai.state === 'go' || ai.state === 'carry') {
         const dx = target.x - santa.position.x, dz = target.z - santa.position.z, d = Math.hypot(dx, dz);
-        const v = ai.state === 'carry' ? 4.2 : 5;
+        const v = ai.state === 'carry' ? 6.5 : 7.5;
         if (d > 1.3) {
           santa.position.x += dx / d * v * dt; santa.position.z += dz / d * v * dt;
           const yaw = Math.atan2(dx, dz), diff = Math.atan2(Math.sin(yaw - santa.rotation.y), Math.cos(yaw - santa.rotation.y));
@@ -409,7 +410,7 @@ G.Base = (() => {
           if (e.swing > 0.62 && !e.struck) {
             e.struck = true;
             FX.explosion(V(goal.x, 0.5, goal.z), 0.6); FX.shake(0.4);
-            if (d < reach + 2.5) G.Game.hurt(toSanta < toHero ? 'santa' : 'player', C.hitDamage * 10);
+            if (d < reach + 2.5) G.Game.hurt(toSanta < toHero ? 'santa' : 'player', C.hitDamage * 8);
           }
           if (e.swing >= 1) { e.swing = e.atk = 0; e.cool = 1.4; }
         }
@@ -424,15 +425,16 @@ G.Base = (() => {
     }
   }
 
-  const STEPS = ['Use WASD to run · grab the coins', 'Stand on the CANNON ring to build it', 'Keep the elves away from Santa'];
+  const STEPS = [(touch ? 'Use the stick' : 'Use the ARROW KEYS') + ' to move · grab the coins', 'Stand on the CANNON ring to build it', 'Stay close to SANTA and guard him'];
   function updateTutorial(dt) {
     tut.t += dt;
+    UI.gesture(tut.step === 0 && !touch ? 'move' : null);
     const done = Object.values(save.pads).some(p => p.level > 0);
-    const passed = tut.step === 0 ? tut.moved > 12 : tut.step === 1 ? done : loaded >= 2;
+    const passed = tut.step === 0 ? tut.moved > 12 : tut.step === 1 ? done : loaded >= 1;
     if (tut.step === 1 && !done && save.coins < 4 && !loose.length) { save.coins += 12; coins.set(save.coins); }
-    if (passed || (In.take('confirm') && tut.t > 0.5) || tut.t > 45) {
+    if (passed || (In.take('confirm') && tut.t > 0.5) || tut.t > 14) {
       tut.step++; tut.t = 0; Snd.play('wave_clear');
-      if (tut.step >= STEPS.length) tut = null;
+      if (tut.step >= STEPS.length) { tut = null; UI.gesture(null); }
     }
   }
 
@@ -471,7 +473,7 @@ G.Base = (() => {
             santa.visible = false; line.visible = false;
             marker.position.set(SLED.x, 6, SLED.z); scene.add(marker);
             UI.banner('PRESENTS LOADED!', "Go to Santa's sledge", 3600); Snd.play('wave_clear');
-          } else { restT = 5; UI.banner('WAVE CLEARED!', 'Spend your coins', 2200); Snd.play('wave_clear'); }
+          } else { restT = 3; UI.banner('WAVE CLEARED!', 'Spend your coins', 2200); Snd.play('wave_clear'); }
         }
       }
       const e = nearest(hero.position, 14);
@@ -502,9 +504,9 @@ G.Base = (() => {
   }
 
   function pose(out) {
-    out.pos.set(hero.position.x + 10, 17, hero.position.z + 13.5);
+    out.pos.set(hero.position.x + 12, 20.5, hero.position.z + 16.2);
     out.look.set(hero.position.x, 0, hero.position.z);
-    out.roll = 0; out.fov = 38;
+    out.roll = 0; out.fov = 41;
   }
 
   return {
@@ -513,7 +515,7 @@ G.Base = (() => {
     board() { Snd.loop('run', false); Snd.loop('gun', false); scene.remove(hero, marker, line); enemies.length = 0; },
     get done() { return phase === 'go'; },
     get boss() { const b = enemies.find(e => e.type === 'grimdall'); return b ? b.hp / b.max : null; },
-    get hint() { return phase !== 'defend' ? "GO TO SANTA'S SLEDGE" : tut ? STEPS[tut.step] + '  (Enter skips)' : 'PROTECT SANTA WHILE HE LOADS THE PRESENTS'; },
+    get hint() { return phase !== 'defend' ? "GO TO SANTA'S SLEDGE" : tut ? STEPS[tut.step] + '' : 'PROTECT SANTA WHILE HE LOADS THE PRESENTS'; },
     get timer() { return phase === 'defend' ? 'WAVE ' + Math.max(1, wave) + ' / ' + waves : 'BOARD'; },
     get progress() { return waves ? Math.max(0, wave - (queued || enemies.length || gifts.length ? 1 : 0)) / waves : 0; },
     // where Santa is, so the screen can point at him when he is out of view

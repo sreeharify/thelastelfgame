@@ -5,33 +5,31 @@ G.World = (() => {
   const FOG = 0x16294a;
   T.ColorManagement.legacyMode = false;   // true-to-life colours under lighting
 
-  // Computers without a graphics card render in software: start them with a lighter setup.
-  function softwareOnly() {
-    try {
-      const gl = document.createElement('canvas').getContext('webgl');
-      const info = gl.getExtension('WEBGL_debug_renderer_info');
-      return /swiftshader|llvmpipe|software|basic render/i.test(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-    } catch (e) { return false; }
-  }
-  const weak = softwareOnly();
-  const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: !weak, powerPreference: 'high-performance' });
+  // Full quality, unless the game really cannot keep 20 frames a second.
+  const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true, powerPreference: 'high-performance' });
   const sharpest = Math.min(devicePixelRatio, 1.25);
-  let ratio = weak ? 0.7 : sharpest, slow = 0, frames = 0, since = 0;
-  renderer.setPixelRatio(ratio);
+  let low = 0, frames = 0, since = 0;
+  renderer.setPixelRatio(sharpest);
   renderer.setSize(innerWidth, innerHeight);
-  renderer.shadowMap.enabled = !weak;
+  renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.outputEncoding = T.sRGBEncoding;
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
 
-  // if frames get slow, draw at a slightly lower resolution; sharpen again when there is room
+  // watches the frame rate over 4 seconds; below 20 it switches to a lighter picture (two steps)
   function adapt(seconds) {
+    if (seconds > 0.6 || document.hidden) { frames = since = 0; return; }   // loading hiccups do not count
     frames++; since += seconds;
-    if (since < 1.5) return;
-    const ms = since / frames * 1000; frames = 0; since = 0;
-    const next = ms > 30 ? Math.max(0.55, ratio - 0.12) : ms < 19 ? Math.min(sharpest, ratio + 0.08) : ratio;
-    if (Math.abs(next - ratio) > 0.01) { ratio = next; renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight); }
+    if (since < 4) return;
+    const fps = frames / since; frames = 0; since = 0;
+    if (fps >= 20 || low >= 2) return;
+    low++; G.LOW = low;
+    renderer.setPixelRatio(low === 1 ? 0.7 : 0.45); renderer.setSize(innerWidth, innerHeight);
+    moon.castShadow = false;
+    flakeGeo.setDrawRange(0, low === 1 ? 600 : 250);
+    G.CONFIG.swarmCity = low === 1 ? 220 : 140; G.CONFIG.swarmBase = low === 1 ? 100 : 70;
+    G.UI.toast('Smoother graphics turned on');
   }
 
   const scene = new T.Scene();
@@ -164,14 +162,15 @@ G.World = (() => {
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
   // ---------- falling snow ----------
-  const FLAKES = weak ? 700 : 1500, flakes = new Float32Array(FLAKES * 3);
+  const FLAKES = 1500, flakes = new Float32Array(FLAKES * 3);
   for (let i = 0; i < FLAKES; i++) { flakes[i * 3] = rand(-40, 40); flakes[i * 3 + 1] = rand(0, 28); flakes[i * 3 + 2] = rand(-40, 40); }
   const flakeGeo = new T.BufferGeometry(); flakeGeo.setAttribute('position', new T.BufferAttribute(flakes, 3));
   const snowfall = new T.Points(flakeGeo, new T.PointsMaterial({ map: glowTex, size: 0.18, transparent: true, depthWrite: false, opacity: 0.9 }));
   snowfall.frustumCulled = false; scene.add(snowfall);
 
   // ---------- regions ----------
-  let theme = G.THEMES.snow, wind = 0;
+  let theme = G.THEMES.snow, wind = 0, storm = 0;
+  const setStorm = v => { storm = v; };
   function setTheme(name) {
     theme = G.THEMES[name]; wind = theme.wind;
     lit = -1;
@@ -179,6 +178,7 @@ G.World = (() => {
     skyMat.uniforms.aurora.value = theme.aurora;
     scene.fog.color.set(theme.fog); hemi.color.set(theme.hemiSky); hemi.groundColor.set(theme.hemiGround);
     moon.color.set(theme.moon); snowfall.material.color.set(theme.flake);
+    snowfall.material.size = theme.rain ? 0.13 : 0.18;
     ground.material.color.set(theme.ground);
     const rock = new T.Color(theme.mountain), cap = new T.Color(theme.cap), haze = new T.Color(theme.fog), c = new T.Color();
     for (const { g, kind } of peaks) {
@@ -233,13 +233,14 @@ G.World = (() => {
   }
   function pine(s = 1, kind = 0) {
     if (theme.trees === 'palm') return palm(s * (0.8 + kind * 0.12));
+    if (theme.trees !== 'pine') return G.Maps.tree(theme.trees, s, kind);
     const g = new T.Group();
     G.Assets.mesh(TREES[kind], g, 0, 0, 0, 3.6 * s);
     return g;
   }
   function rock(s = 1) {
     const g = new T.Group();
-    if (theme.trees === 'palm') { mesh('sphere', 0x9a6a44, 1.1, 0.7, 0.9, 0, 0.2, 0, g); mesh('sphere', 0x8a5a38, 0.6, 0.5, 0.6, 0.8, 0.1, 0.4, g); }
+    if (!theme.snowy) { mesh('sphere', theme.rock, 1.1, 0.7, 0.9, 0, 0.2, 0, g); mesh('sphere', theme.rock, 0.6, 0.5, 0.6, 0.8, 0.1, 0.4, g); }
     else G.Assets.mesh('rocks', g, 0, 0, 0, 1);
     g.scale.setScalar(s);
     return g;
@@ -269,6 +270,7 @@ G.World = (() => {
   const paneGeo = new T.PlaneGeometry(1, 1);
   function house(w, h, d) {
     if (theme.houses === 'dome') return domeHouse(w, h, d);
+    if (theme.houses !== 'cabin') return G.Maps.house(theme.houses, w, h, d);
     const g = new T.Group(), body = new T.Group(), A = G.Assets;
     const floors = Math.max(1, Math.round(h / 4.2)), fh = h / floors;
     const piece = (name, x, y, z, ry, sx, sy, sz = 1.4) => {
@@ -331,15 +333,15 @@ G.World = (() => {
     moon.position.set(f.x - 30, f.y + 45, f.z - 20); moon.target.position.copy(f);
     snowfall.position.set(f.x, f.y, f.z);
     for (let i = 0; i < FLAKES; i++) {
-      flakes[i * 3 + 1] -= dt * (2 + (i % 5) * 0.3);
-      flakes[i * 3] += (Math.sin(t + i) * 0.5 + wind) * dt;
+      flakes[i * 3 + 1] -= dt * (theme.rain ? 22 : 2 + (i % 5) * 0.3);
+      flakes[i * 3] += (Math.sin(t + i) * 0.5 + wind + storm * 22) * dt;
       if (flakes[i * 3] > 40) flakes[i * 3] -= 80;
       if (flakes[i * 3 + 1] < 0) flakes[i * 3 + 1] += 28;
     }
     flakeGeo.attributes.position.needsUpdate = true;
   }
 
-  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, adapt, weak });
+  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, setStorm, adapt });
   Object.defineProperty(W, 'theme', { get: () => theme, configurable: true });   // changes with the map
   return W;
 })();

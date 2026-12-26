@@ -12,19 +12,25 @@ G.Cine = (() => {
   function play(list, done) {
     shots = list; index = 0; t = 0; total = 0; after = done; active = true;
     In.take('confirm');
-    G.Turret.car.userData.rollbar.forEach(m => m.visible = false);
     enter();
+  }
+  // outside views show the jeep's roof bars and you standing in it; your own eyes hide both
+  function dress(outside, seen) {
+    const u = G.Turret.car.userData;
+    u.rollbar.forEach(m => m.visible = outside || !!seen);
+    u.driver.visible = outside;
   }
   function enter() {
     const s = shots[index];
+    dress(!!s.outside, s.jeep);
     UI.cinema(true, s.title || '', s.sub || '');
     if (s.music) Snd.music(s.music);
     if (s.enter) s.enter();
   }
   function finish() {
     active = false;
-    G.Turret.car.userData.rollbar.forEach(m => m.visible = true);
-    UI.cinema(false); phone(false); dash(false); black(false); Snd.stopLoops();
+    dress(true); G.Turret.car.userData.driver.visible = false;
+    UI.cinema(false); phone(false); dash(false); black(false); Snd.stopLoops(); Snd.hush('siren');
     const d = after; after = null;
     if (d) d();
   }
@@ -33,9 +39,9 @@ G.Cine = (() => {
     if (!active) return;
     const s = shots[index];
     t += dt; total += dt;
-    const skip = In.take('confirm') && t > 0.6;
+    In.take('confirm');                          // every film plays to the end
     s.frame(t, Math.min(1, t / s.time), dt, want);
-    if (t < s.time && !skip) return;
+    if (t < s.time) return;
     if (s.exit) s.exit();
     t = 0;
     if (++index >= shots.length) finish(); else enter();
@@ -126,10 +132,10 @@ G.Cine = (() => {
     };
 
     play([
-      { time: 4.5, music: 'porch',
-        enter() { black(true, '<b>24 December 2026</b><i>Somewhere in the North Pole</i>'); Snd.loop('wind', true); },
+      { time: 4.5, jeep: true, music: 'porch',
+        enter() { black(true, '<b>24 December 2026</b><i>Somewhere in the North Pole</i>'); },
         frame(tm, k, dt, want) { want.pos.copy(sit()); want.look.copy(lookOut()); want.roll = 0; want.fov = 68; } },
-      { time: 9,
+      { time: 9, jeep: true,
         enter() { black(false); camera.add(mug); mug.visible = true; },
         frame(tm, k, dt, want) {
           want.pos.copy(sit()); want.look.copy(onPorch(Math.sin(tm * 0.42) * 7, 1.5 + Math.sin(tm * 0.3) * 0.8, 14)); want.fov = 68;
@@ -137,20 +143,20 @@ G.Cine = (() => {
           const lift = smooth((tm - 3.6) / 1) * (1 - smooth((tm - 6) / 1));      // take a sip
           mug.position.set(0.3 - lift * 0.27, -0.34 + lift * 0.1 + Math.sin(tm * 1.6) * 0.006, -0.75 + lift * 0.1);
           mug.rotation.set(lift * 0.55, -0.5, 0);
-          if (tm > 4.4 && !sip) { sip = 1; Snd.play('sip'); }
+          if (tm > 4.2 && !sip) { sip = 1; Snd.play('sip'); }        // as the mug reaches your lips
           if (Math.random() < dt * 9 && lift < 0.3) FX.puff(camera.localToWorld(mug.position.clone().add(V(rand(-0.03, 0.03), 0.16, 0))), 0x2a3040, 0.13, 0.7);
         } },
-      { time: 7,
-        enter() { phone(true); siren = 0; Snd.music('danger'); },
+      { time: 7, jeep: true,
+        enter() { phone(true); siren = 0; Snd.music(null); },       // the music stops for the alarm
         frame(tm, k, dt, want) {
           want.pos.copy(sit()); want.look.copy(onPorch(0, 0.2, 5)); want.fov = 62;
           handheld(want, 0.12);
-          if ((siren -= dt) <= 0) { siren = 2.1; Snd.play('siren'); Snd.play('phone_buzz'); }
+          if ((siren -= dt) <= 0) { siren = 2.6; Snd.play('siren'); Snd.play('phone_buzz'); }
           mug.position.set(0.3 + smooth(tm) * 0.4, -0.34 - smooth(tm) * 0.5, -0.75);
           UI.vignette(0.25 + 0.25 * Math.sin(tm * 7));
         },
-        exit() { phone(false); camera.remove(mug); UI.vignette(0); } },
-      { time: 5.5, title: '', 
+        exit() { phone(false); camera.remove(mug); UI.vignette(0); Snd.hush('siren'); Snd.music('danger'); } },
+      { time: 5.5, jeep: true,
         enter() { running = true; Snd.loop('run', true); },
         frame(tm, k, dt, want) {
           const u = smooth(k);
@@ -178,8 +184,7 @@ G.Cine = (() => {
           want.pos.copy(c); want.look.set(f.x, f.y + 0.5, f.z); want.fov = 66;
           handheld(want, 0.03);
           const phase = tm > 3.8 ? 3 : tm > 2.4 ? 2 : tm > 1.1 ? 1 : 0;
-          if ($('dash').dataset.phase !== String(phase)) { $('dash').dataset.phase = phase; if (phase) Snd.play('screen_beep'); if (phase === 3) Snd.play('horn'); }
-          if (phase === 3) Snd.loop('jeep_engine', true);
+          if ($('dash').dataset.phase !== String(phase)) { $('dash').dataset.phase = phase; if (phase) Snd.play('screen_beep'); }
         },
         exit() { dash(false); Snd.play('jump'); } },
       { time: 2.6, sub: 'TO THE GUN!',
@@ -200,24 +205,25 @@ G.Cine = (() => {
     time: 10,
     frame(tm, k, dt, want) {
       const u = k * 0.85 + smooth(k) * 0.15, d = from + (to - from) * u;
-      G.Turret.drive(d, k < 0.95 ? 14 : 0, total);
+      if (extra && extra.atBase) { G.Turret.park(k < 1 ? d : to); } else G.Turret.drive(d, k < 0.95 ? 14 : 0, total);
       const here = Track.at(d), ahead = Track.at(d + 24).pos;
       want.pos.copy(here.pos).y += 2.7;
       want.look.copy(ahead).add(V(0, 2.4 + smooth(k) * 0.6, 0));
       want.look.x += Math.sin(tm * 0.55) * 4;
       want.fov = 70;
       handheld(want, 0.04);
-      Snd.loop('jeep_engine', k < 0.95);
       if (extra) extra(tm, k, dt, d);
     }
   });
 
   function arriveBase(done) {
     const k = Track.marks, santa = G.Base.santa;
-    const shot = driveShot(k.park - 80, k.park, () => {
+    const wave = () => {
       santa.visible = true; M.animSanta(santa, { wave: true }, total);
       santa.lookAt(G.Turret.car.position.x, santa.position.y, G.Turret.car.position.z);
-    });
+    };
+    wave.atBase = true;
+    const shot = driveShot(k.park - 80, k.park, wave);
     Object.assign(shot, { music: 'arrival', title: 'NORTH POLE BASE', sub: 'Santa is waiting' });
     play([shot], done);
   }
@@ -242,7 +248,7 @@ G.Cine = (() => {
   function takeoff(done) {
     const k = Track.marks;
     let roar = false;
-    play([{ time: 10, music: 'arrival', title: 'PRESENTS DELIVERED', sub: 'Rockets on. Heading home!',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'PRESENTS DELIVERED', sub: 'Rockets on. Heading home!',
       enter() { roar = false; },
       frame(tm, p, dt, want) {
         const up = smooth((tm - 2.5) / 7) * 34, spin = smooth((tm - 3.5) / 4);
@@ -255,7 +261,6 @@ G.Cine = (() => {
         handheld(want, 0.03);
         if (tm > 1.6) {
           if (!roar) { roar = true; Snd.play('explosion', 0.5); FX.shake(0.5); }
-          Snd.loop('rocket', true);
           for (const w of G.Turret.car.userData.wheels) { const q = w.wheel.getWorldPosition(V()); q.y -= 0.9; FX.puff(q, 0xff8a20, rand(1, 2.2), 0.25); if (Math.random() < 0.5) FX.puff(q.setY(q.y - 1.2), 0x505868, 2.5, 0.6); }
           if (up < 8) FX.burst(V(car.x + rand(-3, 3), Track.at(k.city).pos.y + 0.3, car.z + rand(-3, 3)), 0xdfeaff, 3, 8, 0.2);
         }
@@ -265,7 +270,7 @@ G.Cine = (() => {
   // coming down out of the sky onto your own base
   function landing(done) {
     const k = Track.marks;
-    play([{ time: 10, music: 'arrival', title: 'HOME', sub: 'Merry Christmas',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'HOME', sub: 'Merry Christmas',
       frame(tm, p, dt, want) {
         const down = (1 - smooth(tm / 8)) * 34;
         const d = k.park - (1 - smooth(tm / 8)) * 60;
@@ -276,25 +281,23 @@ G.Cine = (() => {
         want.pos.set(car.x + Math.cos(a) * r, car.y + 7 - smooth(p) * 3.5, car.z + Math.sin(a) * r);
         want.look.set(car.x, car.y + 1.5, car.z); want.roll = 0; want.fov = 58;
         handheld(want, 0.03);
-        Snd.loop('rocket', down > 0.3);
         if (down > 0.3) for (const w of G.Turret.car.userData.wheels) { const q = w.wheel.getWorldPosition(V()); q.y -= 0.9; FX.puff(q, 0xff8a20, rand(1, 2), 0.2); }
         if (tm > 8.2 && Math.random() < 0.3) { const at = car.clone().add(V(rand(-14, 14), rand(8, 16), rand(-14, 14))); const c = [0xff3060, 0xffd030, 0x40ff90][Math.floor(rand(0, 3))]; FX.puff(at, c, 7, 0.5); FX.burst(at, c, 20, 9, 0.25); Snd.play('fireworks'); }
       } }], done);
   }
 
   // pulling out with the sledge loaded
-  function depart(name, done) {
+  function depart(name, from, done) {
     const k = Track.marks;
-    play([{ time: 10, music: 'arrival', title: 'NEXT STOP: ' + name.toUpperCase(), sub: 'Deliver every present',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'NEXT STOP: ' + name.toUpperCase(), sub: 'Deliver every present',
       frame(tm, p, dt, want) {
-        const d = k.start + smooth(p * 0.9) * 90;
+        const d = from - 90 + smooth(p * 0.9) * 90;
         G.Turret.drive(d, 14, total); G.Turret.seatSanta();
         const car = G.Turret.car.position, h = Track.at(d).h;
         const a = h + 0.6 + p * 2.4, r = 10;
         want.pos.set(car.x + Math.sin(a) * r, car.y + 3.2 + p * 2, car.z + Math.cos(a) * r);
         want.look.set(car.x, car.y + 1.4, car.z); want.roll = 0; want.fov = 62;
         handheld(want, 0.04);
-        Snd.loop('jeep_engine', true);
       } }], done);
   }
 

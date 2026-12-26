@@ -56,7 +56,7 @@ G.Swarm = (() => {
     const k = kinds[e.type], s = k.d.scale;
     ball.center.set(e.pos.x, e.pos.y + s, e.pos.z); ball.radius = s * 1.6;
     if (!frustum.intersectsSphere(ball)) return;
-    const dist = eye.distanceTo(e.pos), list = dist > FAR + s * 8 ? k.far : k.near, n = list.length;
+    const dist = eye.distanceTo(e.pos), list = dist > (G.LOW ? 14 : FAR) + s * 8 ? k.far : k.near, n = list.length;
     // e.atk runs from 0 to 1 during an attack
     const m = e.atk > 0 && k.atk.length ? k.atk[Math.min(k.atk.length - 1, Math.floor(e.atk * k.atk.length))] : list[((Math.floor(e.phase / (Math.PI * 2) * n) % n) + n) % n];
     if (m.count >= k.d.cap) return;

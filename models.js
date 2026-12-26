@@ -177,6 +177,10 @@ G.Models = (() => {
     A.mesh('wreath', g, 0, 0.78, -2.86, 0.95).rotation.y = Math.PI;
     for (const x of [-0.6, 0.6]) A.mesh('lights', g, x, 1.3, 1.97, 1.1);
     for (const s of [-1, 1]) A.mesh('cane', g, s * 1.15, 1.28, -2.15, 1.3).rotation.y = s > 0 ? Math.PI : 0;
+    // you, manning the back of the jeep: only shown when the camera looks from outside
+    const driver = commander(); driver.position.set(0, 0.85, 0.75); driver.scale.setScalar(1.25); driver.visible = false; g.add(driver);
+    driver.userData.limbs[0].rotation.x = driver.userData.limbs[2].rotation.x = -1.1;
+    g.userData.driver = driver;
     return g;
   }
 
