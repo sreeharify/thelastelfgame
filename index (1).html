@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>The Last Elf</title>
+<link rel="stylesheet" href="style.css?v=10">
+</head>
+<body>
+<div id="loader">
+  <div class="name">THE LAST ELF</div>
+  <div class="bar"><i id="loadFill"></i></div>
+  <div id="loadPct">0%</div>
+  <ul id="loadSteps"></ul>
+  <div id="loadText">Loading…</div>
+  <button id="loadRetry" hidden>TRY AGAIN</button>
+</div>
+<div id="rotate">📱↻<p>Turn your phone sideways</p></div>
+<canvas id="game"></canvas>
+<div id="title"><img id="titleImg" alt=""><h1 id="titleText">THE<br>LAST ELF</h1><canvas id="titleFx"></canvas><div id="pressEnter">PRESS ENTER</div></div>
+<div id="vignette"></div>
+
+<div id="story" class="hidden">
+  <div id="book"><div id="pageUnder"></div><div id="turnShadow"></div><div id="leaf"></div></div>
+  <div id="pageInfo"><span id="pageNo"></span> · <span id="turnHow">ENTER</span> to turn the page</div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="progressBox">
+    <div id="stageLabel">NORTH POLE</div>
+    <div id="progress"><div id="progressFill"></div></div>
+    <div id="stageSteps"><span>DRIVE</span><span>DEFEND</span><span>CHASE</span><span>CITY</span><span>HOME</span></div>
+  </div>
+  <div id="healthBox" class="panel">
+    <div class="row"><label>YOU</label><div class="hearts"><span>♥♥♥♥♥♥♥♥♥♥</span><b id="playerHp">♥♥♥♥♥♥♥♥♥♥</b></div></div>
+    <div class="row"><label>SANTA</label><div class="hearts"><span>♥♥♥♥♥♥♥♥♥♥</span><b id="santaHp">♥♥♥♥♥♥♥♥♥♥</b></div></div>
+  </div>
+  <div id="scoreBox">
+    <div id="scorePill"><span id="multi">x1</span><span id="score">000000</span></div>
+    <div class="pill">☠ <span id="kills">0</span></div>
+    <div id="coinPill" class="pill">🪙 <span id="coins">0</span></div>
+  </div>
+  <div id="boss" class="hidden"><label>☠ GRIMDALL ☠</label><div><i id="bossFill"></i><b id="bossPct"></b></div></div>
+  <div id="bombBox" class="panel">
+    <div id="bombSlots"></div>
+    <div id="bombBar"><div id="bombFill"></div></div>
+    <small id="bombHelp">CLOSE FIST to throw · open to re-arm</small>
+  </div>
+  <div id="gesture" class="hidden">
+    <div class="keycaps"><b>▲</b><b>◀</b><b>▼</b><b>▶</b></div>
+    <div class="spacecap"><b>SPACE</b></div>
+    <svg class="head" viewBox="0 0 160 150">
+      <path class="arrow" d="M34 30 Q80 -2 126 30 M34 30 l2 -14 M34 30 l14 0 M126 30 l-2 -14 M126 30 l-14 0"/>
+      <path class="body" d="M28 150 Q32 110 64 104 L96 104 Q128 110 132 150 Z"/>
+      <g class="turn"><ellipse class="body" cx="80" cy="66" rx="30" ry="37"/><path class="nose" d="M80 60 l7 16 h-9"/><circle class="eye" cx="69" cy="58" r="3.5"/><circle class="eye" cx="91" cy="58" r="3.5"/></g>
+    </svg>
+    <svg class="hand" viewBox="0 0 160 150">
+      <g class="open"><path class="body" d="M54 144 L50 100 L28 74 q-5 -10 6 -11 l20 17 L50 28 q7 -10 14 0 l4 40 L72 14 q8 -10 15 0 l1 54 L96 20 q10 -8 14 3 l-7 50 L114 42 q11 -6 13 6 l-12 52 L106 144 Z"/><text x="80" y="124">OPEN</text></g>
+      <g class="shut"><path class="body" d="M54 144 L46 108 Q36 82 50 68 q4 -16 18 -10 q8 -12 20 -2 q12 -8 20 4 q16 -2 16 18 l-4 34 L106 144 Z"/><path class="line" d="M68 60 v24 M88 58 v26 M108 62 v24 M46 94 q22 -8 44 4"/><text x="80" y="124">CLOSE</text></g>
+    </svg>
+  </div>
+  <div id="stick" class="hidden"><i></i></div>
+  <button id="bombBtn" class="hidden">💣</button>
+  <button id="pauseBtn" class="hidden">❚❚</button>
+  <div id="santaArrow" class="hidden">🎅</div>
+  <div id="timer" class="pill">60</div>
+  <div id="hint" class="pill"></div>
+  <div id="reticle" class="hidden"><i></i></div>
+</div>
+
+<div id="popups"></div>
+<div id="banner"><h2></h2><p></p></div>
+<div id="toast"></div>
+<div id="cinema"><div class="bar top"></div><div class="bar bottom"></div><div id="cineText"><h2 id="cineTitle"></h2><p id="cineSub"></p></div></div>
+
+<div id="phone">
+  <div class="screen">
+    <div class="status"><span>23:41</span><span>▮▮▮ 5G 🔋</span></div>
+    <div class="siren">🚨</div>
+    <div class="kicker">EMERGENCY ALERT</div>
+    <h3>NORTH POLE<br>UNDER ATTACK</h3>
+    <p>Evil elves have broken in. Santa is in danger. You are his last bodyguard. Get to base now!</p>
+    <div class="from">Sent by: Santa 🎅</div>
+  </div>
+</div>
+
+<div id="dash">
+  <div class="head"><span>❄ ELF-DRIVE</span><span class="live">●</span></div>
+  <div class="map"><i class="route"></i><i class="me">▲</i><i class="pin">📍</i></div>
+  <div class="field"><label>DESTINATION</label><b></b></div>
+  <div class="field mode"><label>AUTODRIVE</label><em></em></div>
+  <div class="go">DRIVING</div>
+</div>
+
+<div id="black"><div id="blackText"></div></div>
+<div id="blood"><i></i></div>
+
+<div id="screen" class="hidden">
+  <div class="card">
+    <div id="screenTag"></div>
+    <h1 id="screenTitle"></h1>
+    <p id="screenText"></p>
+    <div id="screenStats"></div>
+    <div id="buttons" class="buttons"></div>
+    <div class="keys">Click, or ← → and ENTER · P pause · C re-centre head</div>
+    <div id="credits">Models (modified): Santa by ktosnapewno13242, Elf Mage by micaelsampaio and Demon by Christopher. campos, CC BY 4.0 · Kenney Holiday Kit &amp; UI Audio · soresa-assets</div>
+  </div>
+</div>
+
+<div id="camBox" class="hidden">
+  <video id="cam" autoplay muted playsinline></video>
+  <div id="camStatus">Starting camera…</div>
+</div>
+
+<script src="boot.js?v=10"></script>
+</body>
+</html>
