@@ -1,0 +1,21 @@
+3D models used in Santa's Bodyguard (converted, recoloured and simplified for the game)
+
+"Low poly santa claus" by ktosnapewno13242 - CC BY 4.0
+https://sketchfab.com/3d-models/low-poly-santa-claus-9bebfda083c048bebb4dd9e31e61fb76
+
+"Demon Low Poly" (Grimdall) by Christopher. campos - CC BY 4.0
+https://sketchfab.com/3d-models/demon-low-poly-dbabe3d50ab1498db26211d562f8160a
+
+"Low Poly Elf Mage [Fantasy Pack]" by micaelsampaio - CC BY 4.0
+https://sketchfab.com/3d-models/low-poly-elf-mage-fantasy-pack-6825e1a8695449a79c0b2ca17f1bf6cb
+
+License: http://creativecommons.org/licenses/by/4.0/
+
+Holiday Kit 2.0 by Kenney (www.kenney.nl) - CC0
+
+Stylized Christmas Monsters, free sampler, by soresa-assets
+https://soresa-assets.itch.io/christmas-monsters
+(free to use in games; the models themselves may not be resold or redistributed)
+
+FreeMosterPack (Golem) - no licence file came with it: check where you got it
+before publishing the game.

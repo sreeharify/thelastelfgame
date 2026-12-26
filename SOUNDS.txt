@@ -1,0 +1,70 @@
+THE LAST ELF - SOUND FILES
+
+Save every file as .mp3, with exactly these names (all lower case), in the SAME folder as index.html.
+Add them in any order. A missing file is replaced by a simple beep or jingle, so the game always runs.
+Browsers only play sound after your first key press or click.
+
+=== MUSIC (file names start with music_) ===
+music_title.mp3     Title screen and menu. Magical, slow, orchestral Christmas with choir.            loops
+music_story.mp3     The 14-page storybook. Soft piano / music box, storytelling.                      loops
+music_porch.mp3     "24 December" screen and coffee on the porch. Calm, cosy, quiet guitar or piano.  loops
+music_danger.mp3    Phone alert until you take the gun. Tense cinematic build-up, ticking, strings.   loops
+music_drive.mp3     First drive with the lesson. Exciting but light action.                           loops
+music_arrival.mp3   The 10 second films (reaching base or city, leaving, take-off, landing). Triumphant.
+music_base.mp3      Defending Santa (top view). Bouncy, playful battle with sleigh bells.             loops
+music_map.mp3       World map. Curious, adventurous, light.                                           loops
+music_chase.mp3     Jeep chase. Fast, driving drums, epic.                                            loops
+music_city.mp3      Holding the city gate. Heavy, desperate, last-stand.                              loops
+music_fly.mp3       Flying home against UFOs. Soaring, spacey, fast synth with orchestra.             loops
+music_boss.mp3      Grimdall is here. Dark, huge choir and war drums.                                 loops
+music_win.mp3       Region delivered. Happy Christmas fanfare (10-20 s).
+music_lose.mp3      You failed. Short sad sting (5-10 s).
+
+Optional, one per region (if missing, music_chase / music_city is used):
+music_chase_europe.mp3   music_city_europe.mp3      alpine / wintry action
+music_chase_mideast.mp3  music_city_mideast.mp3     desert percussion, oud, action
+
+=== LONG LOOPING SOUNDS (loop_) - pick clips that repeat without a click ===
+loop_gun.mp3          machine gun firing
+loop_jeep_engine.mp3  jeep engine driving
+loop_run.mp3          footsteps running on snow
+loop_rocket.mp3       rocket thrusters
+loop_wind.mp3         soft arctic wind
+
+=== SOUND EFFECTS (sfx_) - short clips ===
+Menus and story
+  sfx_ui_move.mp3         moving between buttons
+  sfx_ui_select.mp3       pressing a button
+  sfx_page.mp3            book page turning
+Opening
+  sfx_sip.mp3             sipping coffee
+  sfx_phone_buzz.mp3      phone vibrating
+  sfx_siren.mp3           emergency siren, about 2 s
+  sfx_screen_beep.mp3     car touchscreen beep
+  sfx_jump.mp3            jumping into the jeep
+  sfx_horn.mp3            jeep horn
+Fighting
+  sfx_hit.mp3             bullet hitting (very short)
+  sfx_enemy_die.mp3       small enemy splat or yelp
+  sfx_explosion.mp3       explosion
+  sfx_bomb_throw.mp3      throwing a bomb
+  sfx_bomb_ready.mp3      bomb recharged
+  sfx_barricade_break.mp3 wood smashing
+  sfx_enemy_gun.mp3       enemy jeep shot
+  sfx_laser.mp3           UFO laser
+  sfx_hurt.mp3            you or Santa get hit
+  sfx_death.mp3           an enemy breaks through and knocks you down
+  sfx_wave_start.mp3      war horn, new wave
+  sfx_wave_clear.mp3      success chime
+Grimdall
+  sfx_boss_roar.mp3       demon roar as he appears
+  sfx_boss_attack.mp3     heavy axe swing
+  sfx_boss_down.mp3       demon death cry
+Base and Santa
+  sfx_coin.mp3            coin (very short)
+  sfx_build.mp3           cannon built or upgraded
+  sfx_gift_pickup.mp3     Santa picks up a present
+  sfx_gift_load.mp3       present dropped on the sledge
+  sfx_santa_hoho.mp3      "Ho ho ho"
+  sfx_santa_scared.mp3    Santa's frightened gasp
+  sfx_fireworks.mp3       firework pop
