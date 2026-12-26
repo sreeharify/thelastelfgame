@@ -109,6 +109,8 @@ G.Cine = (() => {
     buildPorch();
     G.Turret.clear(); G.Turret.drive(jeepS, 0, 0); G.Turret.sled.visible = false;
     let siren = 0, spawnT = 0, sip = 0, running = false;
+    const CHARGE = 46;                                 // how far the jeep ploughs through them
+    let crashed = 0, packed = false;
     const runFrom = onPorch(0, 1.7, 2.6), jeep = jeepSeat();
     const runMid = runFrom.clone().lerp(jeep, 0.45); runMid.y = Math.max(Track.height(runMid.x, runMid.z) + 1.9, jeep.y);
     const path = new T.CatmullRomCurve3([onPorch(0, 1.4, 0.4), runFrom, runMid, jeep]);
@@ -196,19 +198,52 @@ G.Cine = (() => {
           want.look.copy(back).lerp(ahead, smooth(k)); want.fov = 72;
           handheld(want, 0.06);
         },
-        exit() { clear(); scene.remove(porch); G.Turret.sled.visible = true; running = false; } }
-    ], done);
+        exit() { running = false; } },
+      { time: 5.2, sub: 'HOLD ON!',
+        frame(tm, k, dt, want) {
+          if (!packed) {                               // the crowd across the road ahead
+            packed = true;
+            for (let i = 0; i < 46; i++) {
+              const at = jeepS + 7 + Math.random() * (CHARGE - 10), p = Track.at(at, rand(-4.2, 4.2)).pos;
+              extras.push({ type: Math.random() < 0.08 ? 'brute' : Math.random() < 0.15 ? 'runner' : 'elf', pos: V(p.x, p.y, p.z), yaw: 0, phase: rand(0, 6), hp: 1 });
+            }
+          }
+          const u = k * k * (1.6 - 0.6 * k), d = jeepS + CHARGE * u;          // pulls away, gathering speed
+          G.Turret.drive(d, 14, total);
+          const car = G.Turret.car.position, here = Track.at(d), ahead = Track.at(d + 14).dir;
+          for (let i = extras.length - 1; i >= 0; i--) {
+            const e = extras[i];
+            if (Math.hypot(e.pos.x - car.x, e.pos.z - car.z) > 4.6) { e.phase += dt * 8; e.yaw = Math.atan2(car.x - e.pos.x, car.z - e.pos.z); continue; }
+            const side = Math.sign((e.pos.x - car.x) * Math.cos(here.h) + (e.pos.z - car.z) * Math.sin(here.h)) || 1;
+            FX.ragdoll(e.type, e.pos.clone(), V(here.dir.x * 11 + Math.cos(here.h) * side * 8, rand(8, 14), here.dir.z * 11 + Math.sin(here.h) * side * 8));
+            FX.puff(e.pos.clone().setY(e.pos.y + 1), 0xffb040, 2.4, 0.2);
+            extras.splice(i, 1);
+            if (total - crashed > 0.12) { crashed = total; FX.shake(0.3); Snd.play('explosion', 0.5); Snd.play('enemy_die'); }
+          }
+          // eyes of the gunner: forward, the same view the lesson starts with
+          want.pos.copy(here.pos).y += 2.95;
+          const flat = V(ahead.x, 0, ahead.z).normalize();
+          want.look.set(flat.x, -0.11 + here.dir.y, flat.z).add(want.pos);
+          want.fov = 72 + Math.sin(k * Math.PI) * 8;
+          handheld(want, 0.01);
+          want.roll += Math.sin(total * 23) * 0.006;
+          if (Math.random() < dt * 30) FX.puff(Track.at(d + rand(2, 6), rand(-2, 2)).pos.add(V(0, 0.4, 0)), W.theme.flake, rand(1, 2.4), 0.4);
+        },
+        exit() { clear(); scene.remove(porch); G.Turret.sled.visible = true; } }
+    ], () => done({ from: jeepS + CHARGE, speed: 12 }));
   }
 
   // ---------- arrivals: a short reward before each stage ----------
   const driveShot = (from, to, extra) => ({
-    time: 10,
+    time: 10, smooth: null,
     frame(tm, k, dt, want) {
       const u = k * 0.85 + smooth(k) * 0.15, d = from + (to - from) * u;
       if (extra && extra.atBase) { G.Turret.park(k < 1 ? d : to); } else G.Turret.drive(d, k < 0.95 ? 14 : 0, total);
       const here = Track.at(d), ahead = Track.at(d + 24).pos;
       want.pos.copy(here.pos).y += 2.7;
-      want.look.copy(ahead).add(V(0, 2.4 + smooth(k) * 0.6, 0));
+      if (!this.smooth || tm < 0.05) this.smooth = ahead.clone();
+      this.smooth.lerp(ahead, Math.min(1, dt * 2.4));
+      want.look.copy(this.smooth).add(V(0, 2.4 + smooth(k) * 0.6, 0));
       want.look.x += Math.sin(tm * 0.55) * 4;
       want.fov = 70;
       handheld(want, 0.04);
@@ -231,7 +266,7 @@ G.Cine = (() => {
   function arriveCity(name, done) {
     const k = Track.marks;
     let boom = 0;
-    const shot = driveShot(k.city - 150, k.city, (tm, p, dt) => {
+    const shot = driveShot(k.city - 95, k.city, (tm, p, dt) => {
       if ((boom -= dt) <= 0 && p > 0.25) {
         boom = rand(0.25, 0.6);
         const at = Track.at(k.city + rand(15, 80), rand(-30, 30)).pos.add(V(0, rand(16, 30), 0));

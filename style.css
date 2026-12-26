@@ -322,3 +322,32 @@ body.mobile .card .keys{display:none}
 #loader.ready #loadText{color:#7dffc4;opacity:1;font-weight:800}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (max-height:420px){#loader{gap:6px}#loadSteps{font-size:12px}}
+
+body:not(.mobile) #stick,body:not(.mobile) #bombBtn,body:not(.mobile) #pauseBtn,body:not(.mobile) #rotate{display:none!important}
+/* the alarm phone sits fully between the black bars */
+#phone{bottom:9.5vh;width:min(300px,42vh);transform:translate(-50%,130vh) rotate(8deg)}
+#phone.show{transform:translate(-50%,0) rotate(-1deg)}
+#phone .screen{min-height:0;height:min(520px,79vh);box-sizing:border-box;overflow:hidden}
+@media (max-height:720px){#phone .siren{font-size:44px;margin:12px 0 2px}#phone h3{font-size:23px;margin:8px 0}#phone p{font-size:12px}#phone .from{margin-top:10px;padding:7px}#phone .screen{padding:12px 16px}}
+@media (max-height:480px){#phone .siren{font-size:30px;margin:4px 0 0}#phone h3{font-size:17px;margin:4px 0}#phone p{font-size:10px;margin:2px 0}#phone .kicker{font-size:9px}#phone .from{margin-top:4px;font-size:10px}body.mobile #phone{zoom:1}}
+
+/* ---------- journey progress and quests ---------- */
+.prog{height:8px;border-radius:8px;background:rgba(255,255,255,.16);overflow:hidden}
+.prog i{display:block;height:100%;background:linear-gradient(90deg,#ffd24a,#55e08a)}
+.journey{width:min(520px,100%);margin:8px auto 0;display:flex;flex-direction:column;gap:5px;font-size:12px;letter-spacing:1px}
+.journey .next{opacity:.85}.journey .next b{color:#ffd24a}
+.card.wide{width:min(720px,94vw);max-height:92vh;overflow:auto}
+.quests{display:grid;grid-template-columns:1fr 1fr;gap:8px;text-align:left}
+.quest{background:rgba(255,255,255,.07);border-radius:10px;padding:8px 10px;display:flex;flex-direction:column;gap:4px}
+.quest.done{background:rgba(85,224,138,.18)}
+.quest small{font-size:11px;opacity:.8}.quest em{font-size:11px;font-style:normal;color:#ffd24a}
+.reward{margin-top:6px;color:#ffd24a;font-weight:800}
+button.level.up{box-shadow:0 0 0 3px #ffd24a,0 0 22px #ffd24a}
+button.level .new{position:absolute;right:6px;top:6px;background:#ffd24a;color:#14213d;font-size:10px;font-weight:900;padding:2px 6px;border-radius:6px}
+.card.levels button.mapbtn{grid-column:1/-1;justify-self:center}
+@media (max-width:640px),(max-height:520px){.quests{grid-template-columns:1fr 1fr 1fr;gap:5px}.quest{padding:5px}.quest small{display:none}}
+
+.card.wide{width:min(900px,95vw)}
+.quests{grid-template-columns:1fr 1fr 1fr;gap:6px}
+.quest{padding:6px 9px}
+.card.wide h1{font-size:clamp(24px,5vh,40px);margin:4px 0}

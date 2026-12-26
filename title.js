@@ -11,13 +11,14 @@ G.Title = (() => {
 
   if ($('titleImg')) {
     $('titleImg').onerror = () => $('title').classList.add('noart');    // title.png not there yet
-    $('titleImg').src = 'title.png';
   }
 
   function resize() { canvas.width = innerWidth; canvas.height = innerHeight; }
   addEventListener('resize', resize); resize();
 
   function show(v, prompt) {
+    const img = $('titleImg');                 // set on first show: by then the picture is in memory
+    if (v && img && !img.getAttribute('src')) img.src = (window.Files && window.Files.url('title.png')) || (window.Files && !window.Files.local ? 'data:,' : 'title.png');
     on = v;
     $('title').classList.toggle('hidden', !v);
     $('pressEnter').classList.toggle('hidden', !prompt);
@@ -73,9 +74,9 @@ G.Title = (() => {
 
   function preload() {
     if (images.length) return;
-    for (let i = 1; i <= PAGES; i++) { const im = new Image(); im.onerror = () => im.failed = true; im.src = i + '.png'; images.push(im); }
+    for (let i = 1; i <= PAGES; i++) { const im = new Image(); im.onerror = () => im.failed = true; im.src = (window.Files && window.Files.url(i + '.png')) || (window.Files && !window.Files.local ? 'data:,' : i + '.png'); images.push(im); }
   }
-  const face = i => images[i] && !images[i].failed ? `url(${i + 1}.png)` : 'linear-gradient(135deg,#1a2a4a,#0b1426)';
+  const face = i => images[i] && !images[i].failed ? `url(${images[i].src})` : 'linear-gradient(135deg,#1a2a4a,#0b1426)';
   const label = i => images[i] && !images[i].failed ? '' : `<span>Page ${i + 1}<br><small>add ${i + 1}.png to the folder</small></span>`;
 
   function story(done) {

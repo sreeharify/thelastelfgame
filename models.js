@@ -14,11 +14,32 @@ G.Models = (() => {
     };
     part(hero.torso, g);
     for (const n of ['armL', 'legL', 'armR', 'legR']) limbs.push(part(hero[n], g));
-    mesh('box', 0x39414f, 0.2, 0.2, 0.8, 0, 1.05, 0.5, g);
-    mesh('box', 0xc4161c, 0.22, 0.22, 0.2, 0, 1.05, 0.85, g);
+    const steel = { metalness: 0.8, roughness: 0.35 }, gun = new T.Group();
+    gun.position.set(0, 1.33, 0.5); g.add(gun);
+    mesh('box', 0x39414f, 0.2, 0.19, 0.55, 0, 0, 0, gun, steel);             // receiver
+    mesh('box', 0x6a4028, 0.13, 0.15, 0.26, 0, -0.03, -0.38, gun);           // stock
+    mesh('box', 0x2f4a33, 0.17, 0.13, 0.3, 0, -0.02, 0.4, gun);              // handguard
+    mesh('cyl', 0x161a22, 0.045, 0.45, 0.045, 0, 0.02, 0.72, gun, steel).rotation.x = Math.PI / 2;
+    for (let i = 0; i < 3; i++) mesh('cyl', i % 2 ? 0xffffff : 0xc4161c, 0.062, 0.07, 0.062, 0, 0.02, 0.56 + i * 0.07, gun).rotation.x = Math.PI / 2;
+    mesh('box', 0x8a6a22, 0.1, 0.26, 0.14, 0, -0.2, 0.1, gun, steel).rotation.x = 0.25;   // magazine
+    mesh('box', 0x161a22, 0.08, 0.16, 0.09, 0, -0.14, -0.16, gun).rotation.x = -0.3;      // grip
+    mesh('cyl', 0x161a22, 0.05, 0.26, 0.05, 0, 0.15, 0.02, gun, steel).rotation.x = Math.PI / 2;   // scope
+    mesh('sphere', 0x55e0ff, 0.035, 0.035, 0.02, 0, 0.15, 0.16, gun, { emissive: 0x2090c0 });
+    for (const s of [-1, 1]) mesh('sphere', 0x1f8a43, 0.09, 0.09, 0.09, s * 0.08, -0.1, s > 0 ? 0.34 : -0.14, gun);  // hands
+    const flash = glow(0xffc24a, 0.7, gun, 0, 0.02, 1.02); flash.visible = false;
     g.scale.setScalar(1.3);
-    g.userData.limbs = limbs;
+    g.userData = { limbs, gun, flash };
+    holdGun(g, 0);
     return g;
+  }
+  // arms forward on the gun; kick (0..1) is the recoil
+  function holdGun(g, kick) {
+    const u = g.userData, [armL, , armR] = u.limbs;
+    armL.rotation.set(-1.25 + kick * 0.12, 0, 0.34); armR.rotation.set(-1.2 + kick * 0.12, 0, -0.34);
+    u.gun.position.z = 0.5 - kick * 0.11;
+    u.gun.rotation.x = -kick * 0.09;
+    u.flash.visible = kick > 0.65;
+    if (u.flash.visible) u.flash.material.rotation = Math.random() * 6;
   }
 
   // Santa is built from separate limbs so he can walk, bend down and carry things.
@@ -179,7 +200,6 @@ G.Models = (() => {
     for (const s of [-1, 1]) A.mesh('cane', g, s * 1.15, 1.28, -2.15, 1.3).rotation.y = s > 0 ? Math.PI : 0;
     // you, manning the back of the jeep: only shown when the camera looks from outside
     const driver = commander(); driver.position.set(0, 0.85, 0.75); driver.scale.setScalar(1.25); driver.visible = false; g.add(driver);
-    driver.userData.limbs[0].rotation.x = driver.userData.limbs[2].rotation.x = -1.1;
     g.userData.driver = driver;
     return g;
   }
@@ -200,9 +220,31 @@ G.Models = (() => {
       mesh('sphere', 0x1f8a43, 0.085, 0.085, 0.085, s * 0.19, -0.1, 0.4, g);
       const arm = mesh('cyl', 0x1f8a43, 0.07, 0.6, 0.07, s * 0.3, -0.24, 0.62, g); arm.rotation.set(1.2, 0, s * 0.45);
     }
+    for (let i = 0; i < 3; i++) mesh('cyl', i % 2 ? 0xffffff : 0xc4161c, 0.118, 0.06, 0.118, 0, 0, -0.42 - i * 0.065, g).rotation.x = Math.PI / 2;   // candy sleeve
+    const sight = new T.Mesh(new T.TorusGeometry(0.05, 0.008, 8, 20), G.World.mat(0x161a22)); sight.position.set(0, 0.2, -0.2); g.add(sight);
+    mesh('box', 0x161a22, 0.016, 0.08, 0.016, 0, 0.13, -0.2, g);
+    mesh('sphere', 0xff3020, 0.01, 0.01, 0.01, 0, 0.2, -0.2, g, { emissive: 0xff2010, emissiveIntensity: 2 });
+    for (let i = 0; i < 9; i++) mesh('box', 0xd8a830, 0.035, 0.075, 0.035, -0.19 - i * 0.012, -0.12 - i * 0.028, 0.02 + i * 0.006, g, steel).rotation.z = 0.5;   // ammo belt
+    for (const s of [-1, 1]) {
+      for (let i = 0; i < 4; i++) mesh('box', 0x10130f, 0.008, 0.11, 0.03, s * 0.163, 0, -0.2 + i * 0.09, g);      // vents
+      for (let i = 0; i < 4; i++) mesh('sphere', 0x2aa552, 0.028, 0.028, 0.04, s * (0.14 + i * 0.001), -0.045 - i * 0.033, 0.35, g);   // fingers
+      mesh('cyl', 0xffffff, 0.084, 0.07, 0.084, s * 0.23, -0.16, 0.48, g).rotation.set(1.2, 0, s * 0.45);          // cuffs
+    }
+    mesh('box', 0x39414f, 0.2, 0.05, 0.46, 0, 0.125, 0.03, g, steel);
+    const gold = new T.Group(); gold.visible = false; g.add(gold);
+    const shine = { metalness: 1, roughness: 0.25, emissive: 0x4a3000 };
+    mesh('box', 0xffc93c, 0.33, 0.07, 0.62, 0, 0.085, 0, gold, shine);
+    for (const s of [-1, 1]) mesh('box', 0xffc93c, 0.012, 0.05, 0.6, s * 0.168, -0.09, 0, gold, shine);
     const flash = glow(0xffc24a, 0.45, g, 0, 0, -1.4); flash.visible = false;
-    g.traverse(o => { o.castShadow = false; });
-    g.userData = { barrel, flash };
+    // lit a little from within, so its details show at night
+    g.traverse(o => {
+      o.castShadow = false;
+      if (!o.isMesh || !o.material.isMeshStandardMaterial) return;
+      const m = o.material = o.material.clone();
+      m.metalness = Math.min(m.metalness, 0.45);
+      if (m.emissive.getHex() === 0) m.emissive.copy(m.color).multiplyScalar(0.28);
+    });
+    g.userData = { barrel, flash, gold };
     return g;
   }
 
@@ -286,5 +328,5 @@ G.Models = (() => {
     return out;
   }
 
-  return { commander, santa, animSanta, giftPile, coinPile, coinGeo, coinMat, sledge, car, gun, gift3d, cannon, mortar, barricade, raider, ufo };
+  return { commander, holdGun, santa, animSanta, giftPile, coinPile, coinGeo, coinMat, sledge, car, gun, gift3d, cannon, mortar, barricade, raider, ufo };
 })();

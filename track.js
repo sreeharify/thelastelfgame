@@ -28,9 +28,9 @@ G.Track = (() => {
         goal = rand(-0.12, 0.12);
         const kind = count++ % 4 === 1 ? 'hairpin' : ['sharp', 'sweep', 's', 'sharp'][Math.floor(rand(0, 4))];
         if (Math.abs(h) > 0.9) bend(-h, 30);
-        else if (kind === 'hairpin') { bend(side * Math.PI, 16); run(rand(20, 28)); bend(-side * Math.PI, 16); }
-        else if (kind === 'sharp') bend(side * rand(1.0, 1.5), 18);
-        else if (kind === 's') { bend(side * 0.8, 22); bend(-side * 1.6, 22); bend(side * 0.8, 22); }
+        else if (kind === 'hairpin') { bend(side * Math.PI, 26); run(rand(20, 28)); bend(-side * Math.PI, 26); }
+        else if (kind === 'sharp') bend(side * rand(1.0, 1.5), 28);
+        else if (kind === 's') { bend(side * 0.8, 32); bend(-side * 1.6, 32); bend(side * 0.8, 32); }
         else bend(side * rand(0.4, 0.9), 45);
         run(rand(16, 40));
       }

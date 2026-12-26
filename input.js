@@ -3,13 +3,15 @@
 G.Input = (() => {
   const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
   const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
-  const state = { x: 0, y: 0, face: false, fallback: false, hand: '' };
+  const mobile = () => document.body.classList.contains('mobile');
+  // fallback = no head tracking: phones (touch), or developer mode (Right Ctrl)
+  const state = { x: 0, y: 0, face: false, fallback: false, dev: false, hand: '' };
+  let onDev = null;
   const keys = {}, touch = { x: 0, y: 0 };
   const queue = { bomb: false, confirm: false, pause: false, left: false, right: false };
   let video, statusEl, faceModel, handModel, stream = null, loading = null, wanted = false;
   let lastVideoTime = -1, frame = 0, raw = { x: 0, y: 0 }, neutral = null, samples = [];
   let lastSeen = 0, luma = 128, lumaAt = 0;
-  const VIRTUAL = /virtual|fake|dummy|manycam|snap camera|xsplit/i;
 
   const status = t => { if (statusEl) statusEl.textContent = t; };
 
@@ -17,6 +19,11 @@ G.Input = (() => {
     keys[e.code] = true;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
+    if (e.code === 'ControlRight') {
+      state.dev = !state.dev; state.fallback = state.dev || mobile();
+      document.getElementById('camBox').classList.toggle('hidden', !wanted || state.fallback);
+      if (onDev) onDev(state.dev);
+    }
     if (e.code === 'Space' && state.fallback) queue.bomb = true;
     if (e.code === 'ArrowLeft' || e.code === 'KeyA') queue.left = true;
     if (e.code === 'ArrowRight' || e.code === 'KeyD') queue.right = true;
@@ -104,7 +111,7 @@ G.Input = (() => {
     // the gesture recogniser knows what a closed fist and an open palm look like
     report('hand', 0);
     handModel = await make(vision.GestureRecognizer, hand,
-      { numHands: 1, minHandDetectionConfidence: 0.45, minHandPresenceConfidence: 0.45, minTrackingConfidence: 0.45 });
+      { numHands: 2, minHandDetectionConfidence: 0.35, minHandPresenceConfidence: 0.35, minTrackingConfidence: 0.35 });
     report('hand', 1);
   }
   const loadModels = onProgress => {
@@ -112,29 +119,9 @@ G.Input = (() => {
     return loading || (loading = createModels().catch(e => { loading = null; throw e; }));
   };
 
-  // Looks through the video input devices. The browser lists them without asking for permission.
   async function hasCamera() {
-    const md = navigator.mediaDevices;
-    if (!md || !md.getUserMedia) return false;      // the page cannot use a camera at all
-    try { return (await md.enumerateDevices()).some(d => d.kind === 'videoinput'); }
+    try { return (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); }
     catch (e) { return true; }        // cannot tell: ask for it
-  }
-
-  // No camera: go straight to the arrow keys. Returns true if there is one.
-  // Going back to the camera is left to request(), which checks that it really works.
-  async function scan() {
-    // hard check: a desktop-looking device never reaches the camera (skipped once the camera is running)
-    const found = (!!stream || (await looksLikeLaptop()) !== false) && (await hasCamera());
-    if (!found) useKeyboard();
-    return found;
-  }
-
-  // Battery check: true = sees a battery, false = looks like a desktop, null = browser cannot say
-  async function looksLikeLaptop() {
-    try {
-      const b = await navigator.getBattery();
-      return !b.charging || b.level < 1;
-    } catch (e) { return null; }      // browser without the battery API
   }
 
   const probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
@@ -145,68 +132,47 @@ G.Input = (() => {
     const d = pctx.getImageData(0, 0, 32, 24).data;
     let sum = 0, max = 0;
     for (let i = 0; i < d.length; i += 4) { const v = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; sum += v; if (v > max) max = v; }
-    return { mean: sum / 768, max, pixels: d };
+    return { mean: sum / 768, max };
   }
-  // true when three seconds pass without a live picture: pitch black, or a still image
-  // (a real sensor always flickers a little, a virtual camera's placeholder does not)
-  function looksDead() {
+  // true when the picture stays pitch black for five seconds
+  function staysBlack() {
     return new Promise(done => {
       const from = performance.now();
-      let first = null;
       const check = () => {
         const b = brightness();
-        if (b.pixels && (b.mean > 7 || b.max > 45)) {
-          if (!first) first = b.pixels;
-          else if (b.pixels.some((v, i) => v !== first[i])) return done(false);
-        }
-        if (performance.now() - from > 3000) return done(true);
+        if (b.mean > 7 || b.max > 45) return done(false);
+        if (performance.now() - from > 5000) return done(true);
         setTimeout(check, 200);
       };
       check();
     });
   }
-  function useKeyboard() {
-    state.fallback = true;
-    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-    const box = document.getElementById('camBox');
-    if (box) box.classList.add('hidden');
-    status('No camera: arrows aim, Space throws');
-  }
+  const release = () => { if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
 
-  // The camera is asked for ONCE, then stays open for the whole session.
-  // returns 'ok', 'keyboard' (no usable camera), 'denied' or 'failed'
+  // The camera is asked for ONCE, then stays open. A computer cannot play without it.
+  // returns 'ok', 'nocamera', 'black', 'denied' or 'failed'
   async function request() {
     video = video || document.getElementById('cam');
     statusEl = statusEl || document.getElementById('camStatus');
-    if (!stream && !(await scan())) return 'keyboard';
+    if (mobile()) { state.fallback = true; return 'ok'; }          // phones play by touch
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'denied';
+    if (!stream && !(await hasCamera())) return 'nocamera';
     try {
       if (!stream) {
         status('Starting camera…');
-        const size = { width: { ideal: 640 }, height: { ideal: 480 } };
-        stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ facingMode: 'user' }, size), audio: false });
-        // names are only readable after permission: swap a virtual camera for a real one
-        if (VIRTUAL.test(stream.getVideoTracks()[0].label)) {
-          const real = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === 'videoinput' && d.label && !VIRTUAL.test(d.label));
-          stream.getTracks().forEach(t => t.stop()); stream = null;
-          if (!real) { useKeyboard(); return 'keyboard'; }
-          stream = await navigator.mediaDevices.getUserMedia({ video: Object.assign({ deviceId: { exact: real.deviceId } }, size), audio: false });
-        }
-        // unplugged while playing: carry on with the arrow keys
-        stream.getVideoTracks().forEach(t => t.addEventListener('ended', useKeyboard));
+        stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
         video.srcObject = stream;
         await video.play();
       }
     } catch (err) {
       console.warn(err);
-      // refused: keep them on the camera path so the game can ask again
-      if (err.name === 'NotAllowedError' || err.name === 'SecurityError') return 'denied';
-      useKeyboard(); return 'keyboard';   // missing, busy or broken camera
+      release();
+      return err.name === 'NotFoundError' || err.name === 'OverconstrainedError' ? 'nocamera' : 'denied';
     }
-    if (await looksDead()) { useKeyboard(); return 'keyboard'; }
+    if (await staysBlack()) { release(); return 'black'; }
     try { status('Loading motion capture…'); await loadModels(); }
     catch (err) { console.warn(err); return 'failed'; }
     status('Look straight ahead…');
-    state.fallback = false;
     return 'ok';
   }
 
@@ -214,57 +180,48 @@ G.Input = (() => {
   function setTracking(on) {
     wanted = on;
     document.getElementById('camBox').classList.toggle('hidden', !on || state.fallback);
-    state.x = state.y = raw.x = raw.y = 0;
-    if (on) recalibrate();
+    state.x = state.y = raw.x = raw.y = 0;        // the centre you set the first time is kept (C sets it again)
   }
 
   function readFace(lm) {
-    const L = lm[234], R = lm[454], nose = lm[1], top = lm[10], chin = lm[152];
+    const L = lm[234], R = lm[454], nose = lm[1], top = lm[10], chin = lm[152], a = lm[33], b = lm[263];
     const width = Math.abs(R.x - L.x) || 0.001, height = Math.abs(chin.y - top.y) || 0.001;
-    const eyesY = (lm[33].y + lm[263].y) / 2;
+    const eyesY = (a.y + b.y) / 2;
     return {
       yaw: -(nose.x - (L.x + R.x) / 2) / width,
       pitch: -(nose.y - eyesY) / height,
-      px: -(nose.x - 0.5), py: -(nose.y - 0.5)
+      px: -(nose.x - 0.5), py: -(nose.y - 0.5),
+      roll: Math.abs(Math.atan2(b.y - a.y, Math.abs(b.x - a.x) || 0.001))
     };
   }
 
-  // What the hand is doing: 'fist', 'open' or '' (not sure).
-  // lm = 3D hand points, gesture = the recogniser's guess
-  function readHand(lm, gesture) {
+  // how open a hand is: about 2 with fingers straight, about 1 in a tight fist
+  function openness(lm) {
     const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y, (lm[a].z || 0) - (lm[b].z || 0));
-    // how far each fingertip reaches compared with its knuckle (about 2 when straight, 1 when curled)
-    const reach = [[8, 5], [12, 9], [16, 13], [20, 17]].map(([tip, mcp]) => d(tip, 0) / (d(mcp, 0) || 1e-6));
-    const mean = reach.reduce((a, b) => a + b) / 4, curled = reach.filter(r => r < 1.38).length, straight = reach.filter(r => r > 1.6).length;
-    const name = gesture ? gesture.categoryName : '', score = gesture ? gesture.score : 0;
-    if (name === 'Open_Palm' && score > 0.5) return 'open';
-    if (straight >= 3) return 'open';
-    if (name === 'Closed_Fist' && score > 0.55 && mean < 1.5) return 'fist';
-    if (curled === 4 && mean < 1.25 && (name === '' || name === 'None' || name === 'Closed_Fist')) return 'fist';
-    return '';
+    return [[8, 5], [12, 9], [16, 13], [20, 17]].reduce((sum, [tip, mcp]) => sum + d(tip, 0) / (d(mcp, 0) || 1e-6), 0) / 4;
   }
 
-  // One bomb per fist: an open hand first, then close it. Held for a moment, so flicker never throws.
+  // A bomb is thrown when a hand CLOSES: it need not open fully first. Each hand is followed on its own.
   function fistTrigger() {
-    let armed = false, fistSince = 0, openSince = 0, goneSince = 0, fired = -1e9;
-    return (pose, now) => {              // pose = 'fist' | 'open' | '' | null (no hand in view)
-      if (pose === null) {
-        fistSince = openSince = 0;
-        goneSince = goneSince || now;
-        if (now - goneSince > 1500) armed = false;
+    const hands = {};
+    let fired = -1e9;
+    return (key, open, now) => {
+      const h = hands[key] || (hands[key] = { past: [], low: 0, ready: true, seen: -1e9, trough: 0 });
+      if (now - h.seen > 900) { h.past = []; h.ready = true; h.low = 0; }
+      h.seen = now;
+      h.past.push([now, open]);
+      while (now - h.past[0][0] > 1500) h.past.shift();
+      if (!h.ready) {                      // wait until the fingers loosen again
+        h.trough = Math.min(h.trough, open);
+        if (open > h.trough + 0.18) { h.ready = true; h.past = [[now, open]]; h.low = 0; }
         return false;
       }
-      goneSince = 0;
-      if (pose === 'open') {
-        fistSince = 0; openSince = openSince || now;
-        if (now - openSince >= 60) armed = true;
-        return false;
-      }
-      openSince = 0;
-      if (pose !== 'fist') { fistSince = 0; return false; }
-      fistSince = fistSince || now;
-      if (armed && now - fistSince >= 110 && now - fired > 450) { armed = false; fired = now; return true; }
-      return false;
+      const peak = Math.max(...h.past.map(p => p[1]));
+      if (!(open < 1.48 && peak - open > 0.24)) { h.low = 0; return false; }
+      h.low = h.low || now;
+      if (now - h.low < 60 || now - fired < 500) return false;
+      fired = now; h.ready = false; h.trough = open; h.low = 0;
+      return true;
     };
   }
   const checkFist = fistTrigger();
@@ -291,12 +248,17 @@ G.Input = (() => {
       const f = readFace(res.faceLandmarks[0]);
       lastSeen = now;
       if (!neutral) {
-        samples.push(f);
-        if (samples.length > 18) {
+        // the centre is only taken while you face the screen straight on
+        if (Math.abs(f.yaw) < 0.075 && f.roll < 0.14) samples.push(f);
+        else samples.length = 0;
+        state.centering = !samples.length;
+        if (samples.length > 14) {
           neutral = {};
           for (const k in f) neutral[k] = samples.reduce((s, v) => s + v[k], 0) / samples.length;
+          neutral.yaw = Math.max(-0.025, Math.min(0.025, neutral.yaw));
+          neutral.px = Math.max(-0.12, Math.min(0.12, neutral.px));
           status('Tracking ✓  (C = re-centre)');
-        }
+        } else status(samples.length ? 'Hold still…' : 'Look straight at the screen');
       } else {
         const C = G.CONFIG;
         raw.x = (f.yaw - neutral.yaw) * C.faceSensitivityX + (f.px - neutral.px) * 0.9;
@@ -305,11 +267,17 @@ G.Input = (() => {
     }
     if (slow || frame % 2 === 0) {
       const h = handModel.recognizeForVideo(img, now + 1);
-      const lm = (h.worldLandmarks && h.worldLandmarks[0]) || (h.landmarks && h.landmarks[0]);
-      const pose = lm ? readHand(lm, h.gestures && h.gestures[0] && h.gestures[0][0]) : null;
-      state.hand = pose === null ? '' : pose === 'open' ? 'Hand open ✋' : pose === 'fist' ? 'Fist ✊' : 'Hand seen';
-      if (state.hand) status(state.hand); else if (neutral) status('Tracking ✓');
-      if (checkFist(pose, now)) queue.bomb = true;
+      const sides = h.handednesses || h.handedness || [], list = h.worldLandmarks && h.worldLandmarks.length ? h.worldLandmarks : h.landmarks || [];
+      let shown = '';
+      list.forEach((lm, i) => {
+        let open = openness(lm);
+        const guess = h.gestures && h.gestures[i] && h.gestures[i][0];
+        if (guess && guess.categoryName === 'Closed_Fist' && guess.score > 0.5) open = Math.min(open, 1.3);
+        const side = (sides[i] && sides[i][0] && sides[i][0].categoryName) || 'hand';
+        shown = open < 1.45 ? 'Fist ✊' : 'Hand seen ✋';
+        if (checkFist(list.length > 1 && i && side === ((sides[0] && sides[0][0]) || {}).categoryName ? side + '2' : side, open, now)) queue.bomb = true;
+      });
+      if (shown) status(shown); else if (neutral) status('Tracking ✓');
     }
   }
 
@@ -338,11 +306,7 @@ G.Input = (() => {
     state.y += (ty - state.y) * t;
   }
 
-  // scan when the game loads, and again whenever a device is plugged in or removed
-  scan();
-  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', scan);
-
   const take = name => { const v = queue[name]; queue[name] = false; return v; };
 
-  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, scan, looksLikeLaptop, recalibrate, fistTrigger, readHand };
+  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, recalibrate, fistTrigger, openness, set onDev(fn) { onDev = fn; } };
 })();

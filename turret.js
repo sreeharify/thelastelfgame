@@ -9,12 +9,12 @@ G.Turret = (() => {
   const car = M.car(), sled = M.sledge(), gun = M.gun(), pile = M.giftPile(sled);
   const enemies = [], jeeps = [], ufos = [], blocks = [], bombs = [], lanterns = [], pinatas = [];
   const feature = () => G.Game.region().feature;
-  camera.add(gun); gun.position.set(0, -0.42, -0.9); gun.visible = false;
+  camera.add(gun); gun.position.set(0, -0.36, -0.9); gun.visible = false;
   scene.add(car, sled, camera);
 
   let mode = 'idle', s = 0, speed = 0, alt = 0, turn = 0, phi = 0, phiGoal = 0, fireT = 0, done = false, settle = 0;
   let steps = [], index = 0, step = null, stepT = 0, spawnT = 0, barS = 0, lookAtBar = 0, pause = 0, tut = null;
-  let extraT = 0, storm = 0;
+  let extraT = 0, storm = 0, phiV = 0, kick = 0, heading = null, climb = 0, bob = 0;
   let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, lastToast = 0, sledLift = 0, parked = false;
 
   const santa = () => G.Base.santa;
@@ -116,7 +116,8 @@ G.Turret = (() => {
     lanterns.forEach(o => scene.remove(o.m)); lanterns.length = 0;
     extraT = 4; storm = 0;
 
-    phi = phiGoal = mode === 'rush' ? 0 : Math.PI;
+    phi = phiGoal = mode === 'rush' ? 0 : Math.PI; phiV = 0; heading = null;
+    if (opts.speed) speed = opts.speed;
     santa().visible = mode === 'chase' || mode === 'fly';
     In.setTracking(true);
     drawVehicles(0);
@@ -269,6 +270,7 @@ G.Turret = (() => {
     const list = jeeps.includes(target) ? jeeps : ufos.includes(target) ? ufos : null;
     if (!list) return;
     list.splice(list.indexOf(target), 1); scene.remove(target.m);
+    G.Quests.add(list === jeeps ? 'jeeps' : 'ufos');
     FX.explosion(target.pos, 1.2); Snd.play('explosion');
     for (let k = 0; k < 2; k++) FX.ragdoll('elf', target.pos, V(rand(-7, 7), rand(8, 13), rand(-7, 7)));
     G.Game.addScore(1000, target.pos.clone().setY(target.pos.y + 3), list === jeeps ? 'WRECKED' : 'DOWN');
@@ -324,7 +326,12 @@ G.Turret = (() => {
         j.lat += Math.sin(t * 0.8 + j.phase) * dt * 2.2;
         j.lat = Math.max(-4.6, Math.min(4.6, j.lat));
       }
+      if (!j.blocker) for (const o of jeeps) if (o !== j && Math.abs(o.s - j.s) < 5.5 && Math.abs(o.lat - j.lat) < 3) {
+        const side = Math.sign(j.lat - o.lat) || 1;
+        j.lat = Math.max(-4.8, Math.min(4.8, j.lat + side * dt * 4)); j.s -= dt * 2;
+      }
       placeJeep(j);
+      if (!j.blocker && Math.random() < dt * 14) FX.puff(V(j.pos.x + rand(-1, 1), j.pos.y + 0.3, j.pos.z + rand(-1, 1)), W.theme.flake, rand(1, 2), 0.4);
       for (const r of j.riders) r.phase += dt * 2;
       if (j.pos.distanceTo(car.position) > 55 || settle > 0 || tut) continue;
       if ((j.cool -= dt) <= 0) {
@@ -459,32 +466,49 @@ G.Turret = (() => {
     else damage(target, main);
   }
 
-  function tossBomb(target) {
+  const alive = o => o && (o.prop ? lanterns.includes(o) || pinatas.includes(o) : blocks.includes(o) ? true : o.hp > 0 && (enemies.includes(o) || jeeps.includes(o) || ufos.includes(o)));
+  // a bomb thrown at something follows it and cannot miss
+  function tossBomb(point, ref) {
     const g = G.Game.state;
     if (g.bombs <= 0) { UI.popup('BOMB NOT READY', innerWidth / 2, innerHeight * 0.7, '#bfe6ff'); return; }
-    g.bombs--; lastBomb = g.t;
+    g.bombs--; lastBomb = g.t; G.Quests.add('bombs');
     const m = new T.Group();
     W.mesh('sphere', 0x181a22, 0.4, 0.4, 0.4, 0, 0, 0, m); W.glow(0xff7722, 2, m);
-    scene.add(m);
-    bombs.push({ m, to: target, from: camera.position.clone(), t: 0 });
+    m.position.copy(camera.position); scene.add(m);
+    bombs.push({ m, to: point, ref, off: camera.position.clone().sub(car.position), t: 0 });
     Snd.play('bomb_throw');
   }
   function updateBombs(dt) {
     for (let i = bombs.length - 1; i >= 0; i--) {
-      const b = bombs[i]; b.t += dt / 0.7;
-      b.m.position.lerpVectors(b.from, b.to, Math.min(1, b.t)).y += Math.sin(Math.min(1, b.t) * Math.PI) * 5;
+      const b = bombs[i]; b.t += dt / 0.6;
+      if (alive(b.ref)) mid(b.ref, b.to);
+      const k = Math.min(1, b.t), from = tmp.copy(car.position).add(b.off);
+      b.m.position.lerpVectors(from, b.to, k).y += Math.sin(k * Math.PI) * (mode === 'fly' ? 2 : 4);
       FX.puff(b.m.position, 0xff6a10, 0.6, 0.1);
       if (b.t < 1) continue;
-      const p = b.to;
+      const p = b.to, hit = alive(b.ref) ? b.ref : null;
       scene.remove(b.m); bombs.splice(i, 1);
       FX.explosion(p, 1.6); Snd.play('explosion'); G.Game.state.hitStop = 0.08;
+      if (hit && hit.prop) popProp(hit);
+      else if (hit && !blocks.includes(hit)) damage(hit, roll(260), null, true);
       for (const list of [enemies, jeeps, ufos]) for (let j = list.length - 1; j >= 0; j--) {
         const e = list[j];
-        if (e && e.pos.distanceTo(p) < 13) damage(e, roll(190), e.pos.clone().sub(p).setY(0).normalize().multiplyScalar(11).setY(12), true);
+        if (e && e !== hit && e.pos.distanceTo(p) < 13) damage(e, roll(190), e.pos.clone().sub(p).setY(0).normalize().multiplyScalar(11).setY(12), true);
       }
       blocks.slice().forEach(k => { if (k.pos.distanceTo(p) < 13) hitBlock(k, 100); });
       if (tut && tut.step) tut.bombs++;
     }
+  }
+  // no lock: take whatever is nearest to where you are looking
+  function nearSight() {
+    let best = null, score = 0.8;
+    for (const list of [enemies, jeeps, ufos, blocks]) for (const o of list) {
+      const p = mid(o, V()).project(camera);
+      if (p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) continue;
+      const d = Math.hypot(p.x - ndc.x, (p.y - ndc.y) / camera.aspect);
+      if (d < score) { score = d; best = o; }
+    }
+    return best;
   }
 
   function aimAndFire(dt) {
@@ -518,7 +542,11 @@ G.Turret = (() => {
     const local = camera.worldToLocal(aim.clone()).sub(gun.position).normalize();
     gun.quaternion.slerp(new T.Quaternion().setFromUnitVectors(V(0, 0, -1), local), Math.min(1, dt * 14));
     gun.userData.flash.visible = false;
-    gun.position.z += (-0.9 - gun.position.z) * Math.min(1, dt * 18);
+    kick = Math.max(0, kick - dt * 9);
+    // the gun jumps back and up with every burst, and sways with the road
+    gun.position.z += (-0.9 + kick * 0.07 - gun.position.z) * Math.min(1, dt * 22);
+    gun.position.y = -0.36 + kick * 0.014 + Math.sin(bob) * 0.004 * Math.min(1, speed / 14) + Math.sin(G.Game.state.t * 1.9) * 0.003;
+    gun.position.x = Math.sin(bob * 0.5) * 0.004;
 
     fireT -= dt; numberT -= dt;
     const firing = canFire && !!lock;
@@ -529,18 +557,19 @@ G.Turret = (() => {
       for (let n = 0; fireT <= 0 && n < 3; n++) {
         fireT += 1 / C.fireRate;
         const point = lock.point.clone().add(V(rand(-0.45, 0.45), rand(-0.35, 0.35), rand(-0.45, 0.45)));
-        FX.tracer(gun.localToWorld(V(0, 0, -1.35)), point);
+        FX.tracer(gun.localToWorld(V(0, 0, -1.35)), point, G.Quests.bonus.rainbow ? [0xff4060, 0xffd030, 0x40ff90, 0x50a0ff][Math.floor(rand(0, 4))] : undefined);
         gun.userData.flash.visible = true; gun.userData.flash.material.rotation = rand(0, 6);
-        gun.position.z = -0.84;
+        kick = 1;
         FX.shake(0.006);
         shoot(point, lock.target);
       }
     } else fireT = Math.max(0, fireT);
     if (In.take('bomb') && ready) {
-      let target = lock && lock.point.clone().setY(lock.point.y - 1);
-      if (!target && blocks.length) target = blocks[Math.floor(blocks.length / 2)].pos.clone();
-      if (!target) { target = ray.ray.at(22, V()); if (mode !== 'fly') target.y = Track.height(target.x, target.z); }
-      tossBomb(target);
+      let ref = lock ? lock.target : nearSight();
+      let point = ref ? mid(ref, V()) : null;
+      if (!ref && blocks.length) { ref = blocks[Math.floor(blocks.length / 2)]; point = mid(ref, V()); }
+      if (!point) { point = ray.ray.at(22, V()); if (mode !== 'fly') point.y = Track.height(point.x, point.z); }
+      tossBomb(point, ref);
     }
     if (ready && !tut && G.Game.state.bombs > 0 && G.Game.state.t - lastBomb > 18 && (enemies.length + jeeps.length + ufos.length + blocks.length)) { lastBomb = G.Game.state.t; remind(); }
   }
@@ -548,8 +577,8 @@ G.Turret = (() => {
   // ---------- the first lesson ----------
   const CAMERA_LESSON = [
     ['head', 'TURN YOUR HEAD to aim — the gun fires by itself'],
-    ['fist', 'Show an OPEN HAND, then CLOSE it — bomb the barricade'],
-    ['again', 'OPEN your hand, then CLOSE it again']
+    ['fist', 'Hold your hand up in front of your face, then CLOSE it — bomb the barricade'],
+    ['again', 'Loosen your fingers, then CLOSE again']
   ];
   const KEY_LESSON = [['head', 'ARROW KEYS aim — the gun fires by itself'], ['fist', 'Press SPACE to bomb the barricade'], ['again', 'Press SPACE once more']];
   const TOUCH_LESSON = [['head', 'DRAG to aim — the gun fires by itself'], ['fist', 'Tap 💣 to bomb the barricade'], ['again', 'Tap 💣 once more']];
@@ -599,7 +628,7 @@ G.Turret = (() => {
         if (!step.left && !jeeps.length && !ufos.length && !boss()) endStep();
       } else if (index >= steps.length) {
         const left = goal() - s;
-        want = Math.max(0, Math.min(mode === 'chase' ? 75 : 30, left * 0.9 + 4));   // road is clear: full speed
+        want = Math.max(0, Math.min(mode === 'chase' ? 27 : 20, left * 0.6 + 5));   // road is clear: full speed
         if (left < 1) done = true;
       }
     } else if (mode === 'city' && type === 'swarm') {
@@ -625,7 +654,7 @@ G.Turret = (() => {
     if (mode === 'fly') {
       // fly on; only the finished waves let you get closer to home
       const cap = index >= steps.length ? 1 : (index + 0.92) / steps.length;
-      fp = Math.min(cap, fp + dt * (index >= steps.length ? 0.14 : 24 / curveLen));
+      fp = Math.min(cap, fp + dt * (index >= steps.length ? 36 : 22) / curveLen);
       speed = 20;
       if (fp >= 0.999) done = true;
     }
@@ -634,10 +663,13 @@ G.Turret = (() => {
     sledLift += (lift - sledLift) * Math.min(1, dt * 2);
     drawVehicles(t);
     if (mode === 'chase' || mode === 'fly') seatSanta();
+    if (mode !== 'fly' && speed > 3 && !G.LOW) for (const side of [-1.3, 1.3]) if (Math.random() < dt * speed)
+      FX.puff(car.localToWorld(V(side + rand(-0.2, 0.2), 0.35, 2.3)), W.theme.flake, rand(0.6, 1.4), 0.45);
     if (mode === 'fly') for (const w of car.userData.wheels) { const p = w.wheel.getWorldPosition(V()); FX.puff(p.setY(p.y - 0.8), 0xff8a20, rand(0.7, 1.4), 0.2); }
     
 
-    phi += (phiGoal - phi) * Math.min(1, dt * 3);          // smooth swing between front and back
+    // swing between front and back like a turning body: eases in and out
+    phiV += ((phiGoal - phi) * 11 - phiV * 6.6) * Math.min(dt, 0.05); phi += phiV * Math.min(dt, 0.05);
     lookAtBar += ((type === 'front' && blocks.length ? 1 : 0) - lookAtBar) * Math.min(1, dt * 2.5);
     updateEnemies(dt);
     if (g.mode !== mode) return;                            // the gate was breached
@@ -649,21 +681,32 @@ G.Turret = (() => {
   }
 
   // where the camera wants to be (the game blends towards this, so there are no cuts)
-  function pose(out) {
-    const st = In.state, here = frame(), yaw = phi;
-    const flat = tmp.set(here.dir.x, 0, here.dir.z).normalize();
-    let slope = Math.asin(Math.max(-1, Math.min(1, here.dir.y))) * Math.cos(yaw) * 0.8;
+  function pose(out, dt = 0.016) {
+    const st = In.state, here = frame(), yaw = phi, t = G.Game.state.t;
+    // the view follows the road a moment late, so bends turn smoothly instead of snapping
+    const road = tmp.set(here.dir.x, 0, here.dir.z).normalize();
+    const rise = Math.asin(Math.max(-1, Math.min(1, here.dir.y)));
+    if (!heading) { heading = road.clone(); climb = rise; }
+    const ease = Math.min(1, dt * 2.6);
+    heading.lerp(road, ease).normalize(); climb += (rise - climb) * ease;
+    const flat = heading.clone();
+    let slope = climb * Math.cos(yaw) * 0.8;
     if (lookAtBar > 0.01) {
       const to = Track.at(barS).pos.sub(here.pos), far = Math.hypot(to.x, to.z) || 1;
       flat.lerp(V(to.x / far, 0, to.z / far), lookAtBar).normalize();
       slope += (Math.atan2(to.y, far) - slope) * lookAtBar;
     }
     flat.applyAxisAngle(UP, yaw - st.x * 0.72);
-    const pitch = slope - (mode === 'fly' ? 0.04 : 0.11) + st.y * (mode === 'fly' ? 0.3 : 0.2);
+    const pitch = slope - (mode === 'fly' ? 0.04 : 0.11) + st.y * (mode === 'fly' ? 0.3 : 0.2) + kick * 0.008 + Math.sin(t * 1.7) * 0.003;
     out.pos.copy(here.pos).y += 2.95;
+    // you stand in a moving jeep: road rumble, a little side sway, breathing
+    bob += dt * (4 + speed * 0.55);
+    const rumble = mode === 'fly' ? 0 : Math.min(1, speed / 14);
+    out.pos.y += Math.sin(bob) * 0.022 * rumble + Math.sin(t * 1.9) * 0.012;
+    out.pos.x += Math.sin(t * 0.8) * 0.025; out.pos.z += Math.cos(bob * 0.5) * 0.012 * rumble;
     out.look.set(flat.x * Math.cos(pitch), Math.sin(pitch), flat.z * Math.cos(pitch)).add(out.pos);
-    out.roll = -here.curve * Math.cos(yaw) * speed * 0.07 + (mode === 'fly' ? Math.sin(G.Game.state.t * 1.3) * 0.04 : 0);
-    out.fov = 72;
+    out.roll = -here.curve * Math.cos(yaw) * speed * 0.05 - phiV * 0.012 - st.x * 0.012 + Math.sin(bob * 0.5) * 0.004 * rumble + (mode === 'fly' ? Math.sin(t * 1.3) * 0.04 : 0);
+    out.fov = 72 + Math.min(5, speed * 0.16) - kick * 0.35;
   }
 
   function progress() {
@@ -674,7 +717,7 @@ G.Turret = (() => {
 
   return {
     start, update, clear, park, drive, hover, pose, progress, frame, rockets, seatSanta,
-    enemies, jeeps, blocks, gun, car, sled, pile,
+    enemies, jeeps, ufos, blocks, gun, car, sled, pile,
     draw() {
       enemies.forEach(Swarm.add);
       for (const j of jeeps) { j.riders.forEach(Swarm.add); Swarm.bar(j.pos.x, j.pos.y + 3.9, j.pos.z, 3, j.hp / j.max); }
@@ -689,7 +732,9 @@ G.Turret = (() => {
       return all.length ? all.reduce((n, e) => n + e.hp, 0) / all.reduce((n, e) => n + e.max, 0) : null;
     },
     get hint() {
-      if (tut) return In.state.face || In.state.fallback ? lesson()[tut.step][1] : 'Look straight at the camera…';
+      const aimless = !In.state.face && !In.state.fallback;
+      if (aimless) return In.state.centering ? 'LOOK STRAIGHT AT THE SCREEN to centre your aim' : 'Show your face to the camera (sit in good light)';
+      if (tut) return tut.step && tut.t > 5 && !In.state.fallback ? 'Not detected? Hold your hand IN FRONT OF YOUR FACE, open it a little, then close it' : lesson()[tut.step][1];
       const text = step ? { front: 'CLEAR THE PATH', rear: 'RAIDERS BEHIND YOU', swarm: 'HOLD THE GATE', ufo: 'SHOOT DOWN THE UFOs' }[step.type] : '';
       return In.state.fallback ? text + (text ? '  ·  ' : '') + (G.Touch.on ? 'drag to aim, tap 💣' : 'arrows aim, SPACE bomb') : text;
     },

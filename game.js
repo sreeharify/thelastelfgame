@@ -38,8 +38,8 @@ G.Game = (() => {
       want.look.set(0, 2, 0); want.roll = 0; want.fov = 55;
     } else if (view === 'sky') {
       want.pos.copy(swap.at).y += 40; want.look.copy(want.pos).add(V(0, 100, -55)); want.roll = 0; want.fov = 60;
-    } else if (view === 'turret') G.Turret.pose(want);
-    else if (view === 'base') G.Base.pose(want);
+    } else if (view === 'turret') G.Turret.pose(want, dt);
+    else if (view === 'base') G.Base.pose(want, dt);
     dummy.position.copy(want.pos); dummy.lookAt(want.look); dummy.rotateZ(want.roll);
     blend = Math.min(1, blend + dt / blendTime);
     const k = blend * blend * (3 - 2 * blend);
@@ -94,6 +94,7 @@ G.Game = (() => {
   let dollT = 0, popT = 0, popSum = 0;
   function death(e, at, push) {
     g.kills++; g.combo++; g.comboT = 3;
+    G.Quests.add('kills'); if (e.type === 'grimdall') G.Quests.add('boss');
     const points = e.d.points * Math.min(5, 1 + Math.floor(g.combo / 25));
     g.score += points; popSum += points;
     if (dollT <= 0 || e.type === 'grimdall') { dollT = 0.09; FX.ragdoll(e.type, at, push); }
@@ -200,19 +201,19 @@ G.Game = (() => {
     g.mode = 'cine'; view = 'cine'; g.paused = false;
     UI.hideScreen(); UI.showHud(false); UI.reticle(false); In.setTracking(false); Title.show(false); UI.vignette(0); g.vig = 0;
     Snd.stopLoops();
-    start(() => { Snd.stopLoops(); then(); });
+    start(result => { Snd.stopLoops(); then(result); });
   }
 
   const toBase = () => cine(done => { G.Base.show(); Cine.arriveBase(done); flyTo(1.2); }, () => next('base'));
 
   function newGame() {
-    wipe(); g.level = 1; g.region = 'europe'; g.score = 0; g.kills = 0; g.bombs = C.bombStart; g.charge = 0;
+    wipe(); G.Quests.reload(); g.pick = null; g.level = 1; g.region = 'europe'; g.score = 0; g.kills = 0; g.bombs = C.bombStart; g.charge = 0;
     g.mode = 'story'; UI.hideScreen(); Title.show(false); Snd.music('story');
     Title.story(() => {
       newWorld('pole');
-      cine(done => { Cine.opening(done); blend = 1; }, () => {
+      cine(done => { Cine.opening(done); blend = 1; }, end => {
         write('started', '1');
-        next('rush', { tutorial: true, from: Track.marks.start });
+        next('rush', { tutorial: true, from: end.from, speed: end.speed });
       });
     });
   }
@@ -222,24 +223,39 @@ G.Game = (() => {
     travel('pole', toBase);
   }
 
-  // Santa asks where to go. Two levels to start, two more for every one delivered.
+  // Santa asks where to go. Countries open one at a time, in order.
+  const nextUp = () => G.REGIONS.find(r => !cleared().includes(r.id));
+  const starCount = () => G.REGIONS.reduce((n, r) => n + +read('stars_' + r.id, 0), 0);
+  function progressBar() {
+    const n = cleared().length, all = G.REGIONS.length, up = nextUp();
+    return `<div class="journey"><div class="prog"><i style="width:${n / all * 100}%"></i></div>` +
+      `<span>${n}/${all} countries · ★ ${starCount()}/${all * 3} · 🏆 ${G.Quests.count()}/${G.Quests.total}</span>` +
+      `<span class="next">${up ? 'UP NEXT: <b>' + up.name + '</b> · ' + up.blurb : 'Every country delivered. Replay for 3 stars everywhere!'}</span></div>`;
+  }
+  function quests(back) {
+    g.mode = 'map';
+    UI.screen({ tag: G.Quests.count() + ' / ' + G.Quests.total + ' COMPLETE', title: 'QUESTS', stats: G.Quests.html(), buttons: [['BACK', back]] });
+    document.querySelector('.card').classList.add('wide');
+  }
   function map(then) {
-    const done = cleared(), open = 2 + done.length * 2;
+    const done = cleared(), up = nextUp();
     g.mode = 'map'; UI.showHud(false); UI.reticle(false); In.setTracking(false); Snd.stopLoops(); Snd.music('map');
-    const all = done.length >= G.REGIONS.length;
     UI.screen({
       levels: true, tag: done.length + ' / ' + G.REGIONS.length + ' DELIVERED',
-      title: all ? 'CHRISTMAS IS DONE!' : 'WHERE TO, COMMANDER?',
-      text: all ? 'Every child has a present. Replay any level you like.' : '"Which part of the world shall we deliver to next?" · Santa',
+      title: up ? 'WHERE TO, COMMANDER?' : 'CHRISTMAS IS DONE!',
+      stats: progressBar(),
       buttons: G.REGIONS.map((r, i) => {
-        const unlocked = i < open || done.includes(r.id), stars = +read('stars_' + r.id, 0);
-        const html = `<div class="cover" style="background-image:url('${r.cover}.png'),url('${G.Maps.cover(r)}')"></div>` +
-          `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}` +
+        const unlocked = done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
+        const own = window.Files && (window.Files.local ? r.cover + '.png' : window.Files.url(r.cover + '.png'));
+        const html = `<div class="cover" style="background-image:${own ? `url('${own}'),` : ''}url('${G.Maps.cover(r)}')"></div>` +
+          `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
           `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}${unlocked ? `<small>${r.blurb}</small>` : ''}</span>`;
-        return [html, () => { g.region = r.id; g.level = i + 1; UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') }];
-      })
+        return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
+      }).concat([['🏆 QUESTS', () => quests(() => map(then)), { cls: 'mapbtn' }]])
     });
+    // start with the next country highlighted
   }
+  function pickRegion(r) { g.region = r.id; g.level = G.REGIONS.indexOf(r) + 1; }
 
   // how much road lies between you and the city
   const chaseFrom = () => Math.max(Track.marks.start + 90, Track.marks.city - (quick() ? 700 : 1000));
@@ -247,33 +263,52 @@ G.Game = (() => {
   function afterBase() {
     write('score', Math.floor(g.score));
     G.Base.board();
-    map(() => travel(g.region, () => {
+    const go = () => travel(g.region, () => {
       cine(done => { Cine.depart(region().name, chaseFrom(), done); flyTo(1.4); }, () => next('chase', { from: chaseFrom() }));
-    }));
+    });
+    if (g.pick) { pickRegion(G.REGIONS.find(r => r.id === g.pick)); g.pick = null; go(); }   // "next level" was pressed
+    else map(go);
   }
 
   function levelComplete() {
     const bonus = Math.round(g.santa + g.player) * 25;
     g.score += bonus;
-    const stars = g.santa + g.player >= 150 ? 3 : g.santa + g.player >= 90 ? 2 : 1;
+    const health = (g.santa + g.player) / C.maxHp;
+    const stars = health >= 1.5 ? 3 : health >= 0.9 ? 2 : 1;
     const done = cleared(), first = !done.includes(g.region);
     if (first) done.push(g.region);
     write('cleared', done.join(',')); write('score', Math.floor(g.score));
     write('stars_' + g.region, Math.max(stars, +read('stars_' + g.region, 0)));
     if (g.score > +read('best', 0)) write('best', Math.floor(g.score));
+    G.Quests.best('levels', done.length); G.Quests.best('stars', starCount());
+    G.Quests.best('perfect', G.REGIONS.filter(r => +read('stars_' + r.id, 0) === 3).length);
     g.mode = 'result'; UI.showHud(false); In.setTracking(false); Snd.stopLoops(); Snd.music('win');
+    showResult(stars, bonus, first, G.Quests.news());
+  }
+  function showResult(stars, bonus, first, news) {
+    g.mode = 'result';
+    const up = nextUp(), finished = !up && first;
+    const reward = () => { g.bombs = C.bombStart; g.charge = 0; };
+    const buttons = [];
+    if (up) buttons.push(['NEXT LEVEL ▶ ' + up.name.toUpperCase(), () => { reward(); g.pick = up.id; next('base'); }]);
+    buttons.push([finished ? 'KEEP PLAYING ▶' : 'BACK TO BASE', () => { reward(); g.pick = null; next('base'); }]);
+    buttons.push(['🏆 QUESTS', () => quests(() => showResult(stars, bonus, first, news))], ['MENU', menu]);
     UI.screen({
-      tag: region().name.toUpperCase() + ' · DELIVERED', title: 'MERRY CHRISTMAS!',
-      text: first ? 'New levels just opened. Higher levels are tougher.' : 'Delivered again.',
-      stats: `<div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>Health bonus +${bonus}<br>Elves defeated ${g.kills}<br>Score <b>${Math.floor(g.score)}</b>`,
-      buttons: [['BACK TO BASE', () => { g.bombs = C.bombStart; g.charge = 0; next('base'); }], ['MENU', menu]]
+      tag: finished ? 'ALL 10 COUNTRIES DELIVERED' : region().name.toUpperCase() + ' · DELIVERED',
+      title: finished ? '🎄 YOU SAVED CHRISTMAS 🎄' : 'MERRY CHRISTMAS!',
+      text: finished ? 'The last elf did it. Keep playing: collect every star and finish every quest.' : up ? up.name + ' is now open. ' + up.blurb : 'Delivered again.',
+      stats: `<div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
+        news.map(q => `<div class="reward">🏆 ${q.name}: ${q.gift}</div>`).join('') + progressBar(),
+      buttons
     });
+    document.querySelector('.card').classList.add('wide');
   }
 
   function gameOver(reason, stage) {
     stage = stage || g.mode;
     if (g.mode === 'result') return;
     g.mode = 'result'; UI.showHud(false); UI.reticle(false); In.setTracking(false); g.vig = 0; UI.vignette(0);
+    G.Quests.save();
     Snd.stopLoops(); Snd.music('lose');
     UI.screen({
       tag: 'MISSION FAILED', title: 'TRY AGAIN', text: reason,
@@ -327,26 +362,37 @@ G.Game = (() => {
       buttons: [["I'M READY", () => { wantFull = true; goFull(); askCamera(); }]]
     });
   }
-  // the game waits here until the camera is allowed. No way around it while there is a camera.
+  // the game waits here until the camera works. A computer cannot play without it.
+  const PROBLEMS = {
+    nocamera: 'No camera found. Connect one, then try again. (On a phone, just open the game there.)',
+    black: 'The camera picture is black. Remove the cover, switch on a light, then try again.',
+    denied: 'Camera is blocked. Allow it from the icon in the address bar, close other apps using it, then try again.',
+    failed: 'Motion capture could not load. Check your internet and try again.'
+  };
+  let atGate = false;
   function cameraGate(problem) {
-    g.mode = 'boot';
+    g.mode = 'boot'; atGate = true;
     UI.screen({
       tag: 'YOUR CAMERA IS THE CONTROLLER',
       title: '📷<br>TURN ON CAMERA',
-      text: 'Head aims 🙂  Fist throws bombs ✊\nYou can\'t play without it. Nothing is recorded.',
+      text: '💡 Sit in a well-lit room with your face clearly visible.\nHead aims 🙂  Closing your hand throws bombs ✊\nYou can\'t play without it. Nothing is recorded.',
       stats: problem || 'Press <b>ALLOW</b> in your browser',
       buttons: problem ? [['TRY AGAIN', askCamera]] : [['WAITING…', () => {}, { off: true }]]
     });
   }
+  const passGate = () => { if (!atGate) return; atGate = false; title(); };
   async function askCamera() {
-    cameraGate();
+    if (!G.Touch.on) cameraGate();
+    atGate = true; g.mode = 'boot';
     const result = await In.request();
-    if (g.mode !== 'boot') return;
-    if (result === 'ok' || result === 'keyboard') title();
-    else cameraGate(result === 'denied'
-      ? 'Camera is blocked. Allow it from the icon in the address bar, close other apps using it, then try again.'
-      : 'Motion capture could not load. Check your internet and try again.');
+    if (!atGate) return;                       // developer mode already went past
+    if (result === 'ok') passGate();
+    else cameraGate(PROBLEMS[result]);
   }
+  In.onDev = dev => {
+    UI.toast(dev ? '🛠 DEVELOPER MODE: arrows aim, SPACE bombs' : 'Developer mode off', 2600);
+    if (dev) passGate();
+  };
 
   function togglePause() {
     if (!playing(g.mode)) return;
@@ -441,6 +487,7 @@ G.Game = (() => {
   document.addEventListener('visibilitychange', () => { if (document.hidden && !g.paused) togglePause(); });
   // called by the loading screen once everything is in
   function start() {
+    G.Quests.apply();
     newWorld('pole'); camera.position.set(0, 30, 60); camera.lookAt(0, 0, 0);
     Title.show(true, false); Title.preload();
     last = performance.now();

@@ -6,8 +6,8 @@ G.CONFIG = {
   hitGap: 0.35,          // you can only be hurt this often (seconds)
   regen: 2.0,            // hp healed per second
 
-  rushSpeed: 16,
-  chaseSpeed: 19,
+  rushSpeed: 13,
+  chaseSpeed: 16,
 
   // the swarm (lower these if your computer stutters)
   swarmCity: 380,
@@ -54,19 +54,19 @@ G.ENEMIES = {
   grimdall:{ hp:900, speed:1.9, scale:2.8,  body:0xc01810, points:3000, cap:2 }
 };
 
-// The levels, in the order they unlock: two first, then two more for each one you finish.
+// The levels unlock one at a time, in this order.
 // Later levels are tougher. Cover pictures: put <cover>.png in the game folder.
 G.REGIONS = [
-  { id:'europe',   name:'Europe',        cover:'europe',       theme:'snow',     feature:null,        blurb:'Frozen alps. Snowmen and golems.', bombBoost:1.3, mix:{ brute:1.5, snowman:2.2, runner:0.6 }, coins:1 },
-  { id:'mideast',  name:'Middle East',   cover:'middleeast',   theme:'desert',   feature:null,        blurb:'Desert night. Fast raiders, double coins.', mix:{ snowman:0.3, runner:2.4 }, coins:2 },
-  { id:'namerica', name:'North America', cover:'northamerica', theme:'metro',    feature:'blizzard',  blurb:'BLIZZARD: whiteouts hide the enemy.' },
-  { id:'slavic',   name:'Slavic Lands',  cover:'slaviclands',  theme:'slavic',   feature:'armor',     blurb:'ICE ARMOUR: golems and snowmen need bombs.', mix:{ brute:2.5, snowman:2 } },
-  { id:'easia',    name:'East Asia',     cover:'eastasia',     theme:'blossom',  feature:'lanterns',  blurb:'FIRE LANTERNS: shoot them to blow up crowds.', mix:{ runner:2 } },
-  { id:'samerica', name:'South America', cover:'southamerica', theme:'jungle',   feature:'pinata',    blurb:'PINATAS: burst them for bombs and health.', mix:{ runner:1.6, brute:1.4 } },
-  { id:'africa',   name:'Africa',        cover:'africa',       theme:'savanna',  feature:'stampede',  blurb:'STAMPEDE: runners charge in packs.', mix:{ runner:2.5, brute:1.3 } },
-  { id:'sasia',    name:'South Asia',    cover:'southasia',    theme:'monsoon',  feature:'lightning', blurb:'MONSOON: lightning strikes your enemies.', mix:{ brute:1.8, snowman:0.5, runner:2 } },
-  { id:'casia',    name:'Central Asia',  cover:'centralasia',  theme:'steppe',   feature:'ufos',      blurb:'INVASION: UFOs join every fight.', mix:{ brute:2, runner:1.5 } },
-  { id:'oceania',  name:'Oceania',       cover:'oceania',      theme:'beach',    feature:'twins',     blurb:'SUMMER CHRISTMAS: Grimdall brings his twin.', mix:{ brute:2, snowman:1.5, runner:2 } }
+  { id:'europe',   name:'Switzerland',        cover:'switzerland',       theme:'snow',     feature:null,        blurb:'Frozen alps. Snowmen and golems.', bombBoost:1.3, mix:{ brute:1.5, snowman:2.2, runner:0.6 }, coins:1 },
+  { id:'mideast',  name:'Saudi Arabia',   cover:'saudiarabia',   theme:'desert',   feature:null,        blurb:'Desert night. Fast raiders, double coins.', mix:{ snowman:0.3, runner:2.4 }, coins:2 },
+  { id:'namerica', name:'USA', cover:'usa', theme:'metro',    feature:'blizzard',  blurb:'BLIZZARD: whiteouts hide the enemy.' },
+  { id:'slavic',   name:'Russia',  cover:'russia',  theme:'slavic',   feature:'armor',     blurb:'ICE ARMOUR: golems and snowmen need bombs.', mix:{ brute:2.5, snowman:2 } },
+  { id:'easia',    name:'Japan',     cover:'japan',     theme:'blossom',  feature:'lanterns',  blurb:'FIRE LANTERNS: shoot them to blow up crowds.', mix:{ runner:2 } },
+  { id:'samerica', name:'Brazil', cover:'brazil', theme:'jungle',   feature:'pinata',    blurb:'PINATAS: burst them for bombs and health.', mix:{ runner:1.6, brute:1.4 } },
+  { id:'africa',   name:'Kenya',        cover:'kenya',       theme:'savanna',  feature:'stampede',  blurb:'STAMPEDE: runners charge in packs.', mix:{ runner:2.5, brute:1.3 } },
+  { id:'sasia',    name:'India',    cover:'india',    theme:'monsoon',  feature:'lightning', blurb:'MONSOON: lightning strikes your enemies.', mix:{ brute:1.8, snowman:0.5, runner:2 } },
+  { id:'casia',    name:'Mongolia',  cover:'mongolia',  theme:'steppe',   feature:'ufos',      blurb:'INVASION: UFOs join every fight.', mix:{ brute:2, runner:1.5 } },
+  { id:'oceania',  name:'Australia',       cover:'australia',      theme:'beach',    feature:'twins',     blurb:'SUMMER CHRISTMAS: Grimdall brings his twin.', mix:{ brute:2, snowman:1.5, runner:2 } }
 ];
 
 G.THEMES = {

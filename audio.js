@@ -4,12 +4,15 @@ G.Audio = (() => {
   let ctx, out, noiseBuf, unlocked = false;
   const files = {};
 
-  // a file may be named in small or capital letters
+  // Online the files are already in memory (see boot.js). Opened from a folder, the browser reads them directly;
+  // a file may then be named in small or capital letters.
   function load(name) {
     if (files[name]) return files[name];
     const f = files[name] = { ok: false, bad: false, pool: [], next: 0, gain: 0 };
-    const names = [name + '.mp3', name.toUpperCase() + '.mp3', name.toUpperCase() + '.MP3'];
+    const stored = window.Files && !window.Files.local;
+    const names = stored ? [window.Files.url(name + '.mp3')].filter(Boolean) : [name + '.mp3', name.toUpperCase() + '.mp3', name.toUpperCase() + '.MP3'];
     const a = new Audio(); a.preload = 'auto';
+    if (!names.length) { f.bad = true; f.ready = Promise.resolve(); f.pool.push(a); return f; }
     let tries = 0;
     f.ready = new Promise(done => {
       const good = () => { f.ok = true; done(); };
@@ -123,22 +126,28 @@ G.Audio = (() => {
   }
 
   // long sounds that run while something is happening
-  const gun = { file: 'machinegun', volume: 0.2, on: false, gain: 0, t: 0, beep: () => noise(0.04, 0.07, 2600), every: 0.08 };
-  const run = { file: null, volume: 0, on: false, gain: 0, t: 0, beep: () => noise(0.09, 0.12, 800), every: 0.28 };
-  const LOOPS = { gun, run };
-  function loop(name, on) { if (LOOPS[name]) LOOPS[name].on = on; }
-  const stopLoops = () => { for (const k in LOOPS) LOOPS[k].on = false; };
+  const run = { on: false, t: 0 };
+  let gunOn = false, gunBuffer = null, gunGain = null, gunLevel = 0, decoding = false;
+  function startGun() {
+    if (decoding || gunGain || !ctx || !G.GUN_LOOP) return;
+    decoding = true;
+    const raw = atob(G.GUN_LOOP), bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    ctx.decodeAudioData(bytes.buffer, buffer => {
+      gunBuffer = buffer;
+      gunGain = ctx.createGain(); gunGain.gain.value = 0; gunGain.connect(ctx.destination);
+      const src = ctx.createBufferSource(); src.buffer = gunBuffer; src.loop = true; src.connect(gunGain); src.start();
+    }, () => { decoding = false; });
+  }
+  function loop(name, on) { if (name === 'gun') gunOn = on; else if (name === 'run') run.on = on; }
+  const stopLoops = () => { gunOn = run.on = false; };
   function updateLoops(dt) {
-    for (const k in LOOPS) {
-      const l = LOOPS[k], f = l.file && load(l.file);
-      if (f && f.ok) {
-        const a = f.pool[0]; a.loop = true;
-        l.gain = Math.max(0, Math.min(1, l.gain + (l.on ? dt * 12 : -dt * 7)));
-        a.volume = l.gain * l.volume;
-        if (l.gain > 0 && a.paused) a.play().catch(() => {});
-        else if (l.gain === 0 && !a.paused) a.pause();
-      } else if (l.on && (l.t -= dt) <= 0) { l.t = l.every; l.beep(); }
+    if (unlocked) startGun();
+    if (gunGain) {
+      gunLevel = Math.max(0, Math.min(1, gunLevel + (gunOn ? dt * 25 : -dt * 14)));
+      gunGain.gain.value = gunLevel * 0.16;
     }
+    if (run.on && (run.t -= dt) <= 0) { run.t = 0.28; noise(0.09, 0.12, 800); }
   }
 
   // ---------- music: one track at a time, always faded, never restarted while it stays the same ----------
@@ -181,9 +190,10 @@ G.Audio = (() => {
 
   // fetch every sound file that exists; missing ones are simply skipped
   function preload() {
-    const names = [...Object.values(TRACKS), 'machinegun', ...Object.keys(SFX).map(fileOf)];
+    const names = [...Object.values(TRACKS), ...Object.keys(SFX).map(fileOf)];
     return names.map(n => load(n).ready);
   }
 
-  return { init, play, hush, loop, stopLoops, music, update, preload };
+  const names = () => [...Object.values(TRACKS), ...Object.keys(SFX).map(fileOf)];
+  return { init, play, hush, loop, stopLoops, music, update, preload, names };
 })();
