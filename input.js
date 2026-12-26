@@ -123,9 +123,18 @@ G.Input = (() => {
   // No camera: go straight to the arrow keys. Returns true if there is one.
   // Going back to the camera is left to request(), which checks that it really works.
   async function scan() {
-    const found = await hasCamera();
+    // hard check: a desktop-looking device never reaches the camera (skipped once the camera is running)
+    const found = (!!stream || (await looksLikeLaptop()) !== false) && (await hasCamera());
     if (!found) useKeyboard();
     return found;
+  }
+
+  // Battery check: true = sees a battery, false = looks like a desktop, null = browser cannot say
+  async function looksLikeLaptop() {
+    try {
+      const b = await navigator.getBattery();
+      return !b.charging || b.level < 1;
+    } catch (e) { return null; }      // browser without the battery API
   }
 
   const probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
@@ -335,5 +344,5 @@ G.Input = (() => {
 
   const take = name => { const v = queue[name]; queue[name] = false; return v; };
 
-  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, scan, recalibrate, fistTrigger, readHand };
+  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, scan, looksLikeLaptop, recalibrate, fistTrigger, readHand };
 })();
