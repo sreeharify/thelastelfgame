@@ -111,9 +111,20 @@ G.Input = (() => {
     return loading || (loading = createModels().catch(e => { loading = null; throw e; }));
   };
 
+  // Looks through the video input devices. The browser lists them without asking for permission.
   async function hasCamera() {
-    try { return (await navigator.mediaDevices.enumerateDevices()).some(d => d.kind === 'videoinput'); }
+    const md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return false;      // the page cannot use a camera at all
+    try { return (await md.enumerateDevices()).some(d => d.kind === 'videoinput'); }
     catch (e) { return true; }        // cannot tell: ask for it
+  }
+
+  // No camera: go straight to the arrow keys. Returns true if there is one.
+  // Going back to the camera is left to request(), which checks that it really works.
+  async function scan() {
+    const found = await hasCamera();
+    if (!found) useKeyboard();
+    return found;
   }
 
   const probe = document.createElement('canvas'); probe.width = 32; probe.height = 24;
@@ -142,6 +153,9 @@ G.Input = (() => {
   function useKeyboard() {
     state.fallback = true;
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    const box = document.getElementById('camBox');
+    if (box) box.classList.add('hidden');
+    status('No camera: arrows aim, Space throws');
   }
 
   // The camera is asked for ONCE, then stays open for the whole session.
@@ -149,12 +163,13 @@ G.Input = (() => {
   async function request() {
     video = video || document.getElementById('cam');
     statusEl = statusEl || document.getElementById('camStatus');
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'denied';
-    if (!stream && !(await hasCamera())) { useKeyboard(); return 'keyboard'; }
+    if (!stream && !(await scan())) return 'keyboard';
     try {
       if (!stream) {
         status('Starting camera…');
         stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+        // unplugged while playing: carry on with the arrow keys
+        stream.getVideoTracks().forEach(t => t.addEventListener('ended', useKeyboard));
         video.srcObject = stream;
         await video.play();
       }
@@ -299,7 +314,11 @@ G.Input = (() => {
     state.y += (ty - state.y) * t;
   }
 
+  // scan when the game loads, and again whenever a device is plugged in or removed
+  scan();
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) navigator.mediaDevices.addEventListener('devicechange', scan);
+
   const take = name => { const v = queue[name]; queue[name] = false; return v; };
 
-  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, recalibrate, fistTrigger, readHand };
+  return { state, update, take, press, axis, touch, drag, setTracking, request, loadModels, hasCamera, scan, recalibrate, fistTrigger, readHand };
 })();
