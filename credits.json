@@ -1,0 +1,36 @@
+{
+  "title": "ASSET PERMISSIONS & CREDITS",
+  "sections": [
+    {
+      "heading": "3D MODELS",
+      "items": [
+        { "name": "Low poly Santa Claus", "by": "ktosnapewno13242", "license": "CC BY 4.0", "link": "https://sketchfab.com/3d-models/low-poly-santa-claus-9bebfda083c048bebb4dd9e31e61fb76", "permission": "Converted, recoloured and simplified for the game." },
+        { "name": "Demon Low Poly (Grimdall)", "by": "Christopher. campos", "license": "CC BY 4.0", "link": "https://sketchfab.com/3d-models/demon-low-poly-dbabe3d50ab1498db26211d562f8160a", "permission": "Converted, recoloured and simplified for the game." },
+        { "name": "Low Poly Elf Mage [Fantasy Pack]", "by": "micaelsampaio", "license": "CC BY 4.0", "link": "https://sketchfab.com/3d-models/low-poly-elf-mage-fantasy-pack-6825e1a8695449a79c0b2ca17f1bf6cb", "permission": "Converted, recoloured and simplified for the game." },
+        { "name": "Holiday Kit 2.0", "by": "Kenney", "license": "CC0", "link": "https://kenney.nl", "permission": "" },
+        { "name": "Stylized Christmas Monsters (free sampler)", "by": "soresa-assets", "license": "Free to use in games", "link": "https://soresa-assets.itch.io/christmas-monsters", "permission": "Models may not be resold or redistributed." },
+        { "name": "FreeMonsterPack (Golem)", "by": "", "license": "", "link": "", "permission": "" }
+      ]
+    },
+    {
+      "heading": "SOUND",
+      "items": [
+        { "name": "UI Audio", "by": "Kenney", "license": "CC0", "link": "https://kenney.nl", "permission": "" },
+        { "name": "Music and sound effects", "by": "", "license": "", "link": "", "permission": "" }
+      ]
+    },
+    {
+      "heading": "PICTURES",
+      "items": [
+        { "name": "Title, story pages and level covers", "by": "", "license": "", "link": "", "permission": "" }
+      ]
+    },
+    {
+      "heading": "SOFTWARE",
+      "items": [
+        { "name": "three.js", "by": "three.js authors", "license": "MIT", "link": "https://threejs.org", "permission": "" },
+        { "name": "MediaPipe Tasks Vision", "by": "Google", "license": "Apache 2.0", "link": "https://github.com/google-ai-edge/mediapipe", "permission": "" }
+      ]
+    }
+  ]
+}

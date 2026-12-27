@@ -283,10 +283,14 @@ G.Input = (() => {
 
   const clamp = v => Math.max(-1, Math.min(1, v));
   // direction from arrows / WASD / the on-screen stick: x = right, y = up
-  const axis = () => ({
-    x: clamp((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0) + touch.x),
-    y: clamp((keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0) + touch.y)
-  });
+  // no argument: any keys or the touch stick. 'wasd' or 'arrows': only that set (two players)
+  const axis = only => {
+    const d = (arrow, letter) => ((only !== 'wasd' && keys[arrow]) || (only !== 'arrows' && keys[letter]) ? 1 : 0);
+    return {
+      x: clamp(d('ArrowRight', 'KeyD') - d('ArrowLeft', 'KeyA') + (only ? 0 : touch.x)),
+      y: clamp(d('ArrowUp', 'KeyW') - d('ArrowDown', 'KeyS') + (only ? 0 : touch.y))
+    };
+  };
   // dragging a finger aims, on phones without a camera
   function drag(dx, dy) { if (wanted && state.fallback) { state.x = clamp(state.x + dx); state.y = clamp(state.y + dy); } }
 

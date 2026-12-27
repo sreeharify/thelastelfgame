@@ -10,18 +10,18 @@ G.Game = (() => {
   const write = (k, v) => { try { localStorage.setItem('sb_' + k, v); } catch (e) {} };
   // some browsers refuse storage inside another site's frame: say so instead of losing progress silently
   const canSave = (() => { try { localStorage.setItem('sb_probe', '1'); localStorage.removeItem('sb_probe'); return true; } catch (e) { return false; } })();
-  const wipe = () => { try { Object.keys(localStorage).filter(k => k.startsWith('sb_') && k !== 'sb_safe').forEach(k => localStorage.removeItem(k)); } catch (e) {} };
+  const wipe = () => { try { Object.keys(localStorage).filter(k => k.startsWith('sb_') && k !== 'sb_safe' && !k.startsWith('sb_coop')).forEach(k => localStorage.removeItem(k)); } catch (e) {} };
 
   const cleared = () => String(read('cleared', '')).split(',').filter(Boolean);
   const g = {
     mode: 'boot', level: 1, region: 'europe', score: 0, stageScore: 0, player: 100, santa: 100, bombs: 0, stageBombs: 0, charge: 0, kills: 0,
-    t: 0, combo: 0, comboT: 0, inv: 0, sinv: 0, paused: false, vig: 0, hitStop: 0
+    t: 0, combo: 0, comboT: 0, inv: 0, sinv: 0, paused: false, vig: 0, hitStop: 0, rush: 0, calm: 0
   };
   const region = () => G.REGIONS.find(r => r.id === g.region);
-  const hard = () => G.scale(g.level);
+  const hard = () => g.coop ? G.Base.scale : G.scale(g.level);
   const diff = () => hard().speed;
   const quick = () => !cleared().length;                // the first delivery is a short tour of everything
-  const bossHp = () => quick() ? 420 : Math.round(590 * hard().hp);
+  const bossHp = () => quick() ? 520 : Math.round(590 * hard().hp * (hard().hp > 1 ? 1.9 : 1));
   const bombCap = () => C.bombCap;
   const isTurret = m => m === 'rush' || m === 'chase' || m === 'city' || m === 'fly';
   const playing = m => isTurret(m) || m === 'base';
@@ -30,6 +30,7 @@ G.Game = (() => {
   const want = { pos: V(), look: V(), roll: 0, fov: 72 };
   const from = { pos: V(), quat: new T.Quaternion(), fov: 72 };
   const dummy = new T.PerspectiveCamera();
+  const ahead = V(), aim = { pos: V(), quat: new T.Quaternion(), set: false, unseen: true }, blackout = document.getElementById('black');
   let blend = 1, blendTime = 1, lift = 0, view = 'menu', swap = null, dead = null;
   function flyTo(seconds, height = 0) {
     from.pos.copy(camera.position); from.quat.copy(camera.quaternion); from.fov = camera.fov;
@@ -44,6 +45,21 @@ G.Game = (() => {
     } else if (view === 'turret') G.Turret.pose(want, dt);
     else if (view === 'base') G.Base.pose(want, dt);
     dummy.position.copy(want.pos); dummy.lookAt(want.look); dummy.rotateZ(want.roll);
+    // if the shot changes suddenly, glide there instead of snapping
+    const far = dummy.position.distanceTo(aim.pos), swing = dummy.quaternion.angleTo(aim.quat);
+    // nobody saw the last frame (menu or black card), so there is nothing to glide from
+    const hidden = aim.unseen || (view === 'cine' && blackout.classList.contains('show'));
+    aim.unseen = g.mode === 'title' || g.mode === 'boot' || g.mode === 'menu';
+    if (hidden) blend = 1;
+    // only films and changes of mode: your own aiming is never slowed down
+    else if (aim.set && (view === 'cine' || view !== aim.view) && (far > Math.max(3.2, dt * 70) || swing > Math.max(0.45, dt * 9))) {
+      // while you are looking up at the sky you can't tell where you are, so cross the distance unseen
+      if (camera.getWorldDirection(ahead).y > 0.75) { camera.position.set(dummy.position.x, dummy.position.y + 40, dummy.position.z); from.pos.copy(camera.position); }
+      const gap = dummy.position.distanceTo(camera.position), time = Math.min(1.5, 0.65 + gap / 110);
+      if (blend < 0.08) blendTime = Math.max(blendTime, time);
+      else flyTo(time, Math.min(22, Math.max(0, gap - 12) * 0.22));
+    }
+    aim.pos.copy(dummy.position); aim.quat.copy(dummy.quaternion); aim.set = true; aim.view = view;
     blend = Math.min(1, blend + dt / blendTime);
     const k = blend * blend * (3 - 2 * blend);
     camera.position.lerpVectors(from.pos, dummy.position, k).y += Math.sin(k * Math.PI) * lift;
@@ -51,6 +67,15 @@ G.Game = (() => {
     const fov = from.fov + (want.fov - from.fov) * k;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     G.Turret.gun.visible = view === 'turret' && blend > 0.75;
+    const jeep = G.Turret.car.userData;
+    if (view === 'turret' && jeep.wasOut) {
+      jeep.driver.visible = blend < 0.6;
+      if (blend >= 0.6) jeep.wasOut = false;
+    }
+    // the ELF-DRIVE screen stays in the corner while you are on the gun
+    const nav = jeep.screen.canvas, show = view === 'turret' && isTurret(g.mode) && !g.paused;
+    if (!nav.parentNode) { nav.id = 'nav'; document.body.appendChild(nav); }
+    if (nav.shown !== show) { nav.shown = show; nav.style.display = show ? 'block' : 'none'; }
   }
 
   // blinding weather: it rolls in while you fight, stays a while, clears, and comes back
@@ -60,7 +85,7 @@ G.Game = (() => {
     if (!w || !fighting) { stormOn = false; stormT = 6; }
     else if ((stormT -= dt) <= 0) {
       stormOn = !stormOn; stormT = stormOn ? w.on : w.off;
-      if (stormOn) { UI.banner(w.name, 'You will not see them until they are close', 2200); Snd.play('wave_start'); }
+      if (stormOn) { UI.banner(w.name, '', 2200); Snd.play('wave_start'); }
     }
     murk = Math.max(0, Math.min(1, murk + (stormOn ? dt / 2.5 : -dt / 1.5)));
     const clear = view === 'base' ? 0.0048 : view === 'menu' ? 0.006 : 0.0095;
@@ -114,6 +139,8 @@ G.Game = (() => {
   let dollT = 0, popT = 0, popSum = 0;
   function death(e, at, push) {
     g.kills++; g.combo++; g.comboT = 3;
+    // a long streak on the gun gives a short burst of much faster fire
+    if (isTurret(g.mode) && g.combo % 40 === 0) { g.rush = 6; UI.banner('CANDY RUSH!', 'your gun fires faster', 1400); Snd.play('bomb_ready'); }
     G.Quests.add('kills'); if (e.type === 'grimdall') G.Quests.add('boss');
     const points = e.d.points * Math.min(5, 1 + Math.floor(g.combo / 25));
     g.score += points; popSum += points;
@@ -148,7 +175,8 @@ G.Game = (() => {
 
   function hurt(who, amount) {
     if (!playing(g.mode)) return;
-    amount *= hard().damage;
+    amount *= hard().damage * (who === 'santa' ? C.santaWeak : 1);
+    g.calm = 0;
     if (who === 'player') { if (g.inv > 0) return; g.inv = C.hitGap * hard().gap; g.player -= amount; g.vig = Math.max(g.vig, 0.45); }
     else { if (g.sinv > 0) return; g.sinv = C.hitGap * hard().gap; g.santa -= amount; g.vig = Math.max(g.vig, 0.3); }
     Snd.play('hurt');
@@ -189,15 +217,15 @@ G.Game = (() => {
 
   // ---------- stages ----------
   const INTRO = {
-    rush:  ['HOLD ON!', 'Aim with your head'],
-    base:  ['DEFEND THE BASE', 'Protect Santa while he loads the presents'],
-    chase: ['THE CHASE', 'Raiders are after the presents'],
+    rush:  ['HOLD ON!', ''],
+    base:  ['DEFEND THE BASE', ''],
+    chase: ['THE CHASE', ''],
     city:  ['THE CITY GATE', 'If one elf gets through, you lose'],
-    fly:   ['FLY HOME', 'Shoot down the UFOs']
+    fly:   ['FLY HOME', '']
   };
 
   function next(mode, opts = {}) {
-    g.mode = mode; g.combo = 0; g.paused = false; g.hitStop = 0; g.inv = g.sinv = 0;
+    g.mode = mode; g.combo = 0; g.rush = 0; g.calm = 0; g.paused = false; g.hitStop = 0; g.inv = g.sinv = 0;
     g.player = g.santa = C.maxHp; g.stageScore = g.score; g.stageBombs = g.bombs;
     UI.hideScreen(); UI.showHud(true); UI.reticle(false); UI.blood(false); Title.show(false);
     In.take('bomb'); In.take('pause'); In.take('confirm');
@@ -250,8 +278,7 @@ G.Game = (() => {
   function progressBar() {
     const n = cleared().length, all = G.REGIONS.length, up = nextUp();
     return `<div class="journey"><div class="prog"><i style="width:${n / all * 100}%"></i></div>` +
-      `<span>${n}/${all} countries · ★ ${starCount()}/${all * 3} · 🏆 ${G.Quests.count()}/${G.Quests.total}</span>` +
-      `<span class="next">${up ? 'UP NEXT: <b>' + up.name + '</b> · ' + up.blurb : 'Every country delivered. Replay for 3 stars everywhere!'}</span></div>`;
+      `<span>${n}/${all} countries · ★ ${starCount()}/${all * 3} · 🏆 ${G.Quests.count()}/${G.Quests.total}</span>` + `</div>`;
   }
   function quests(back) {
     g.mode = 'map';
@@ -273,7 +300,7 @@ G.Game = (() => {
         const unlocked = done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
         const html = `<div class="cover" style="background-image:${coverOf(r)}"></div>` +
           `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
-          `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}${unlocked ? `<small>${r.blurb}</small>` : ''}</span>`;
+          `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}</span>`;
         return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
       }).concat([['🏆 QUESTS', () => quests(() => map(then)), { cls: 'mapbtn' }]])
     });
@@ -320,7 +347,7 @@ G.Game = (() => {
     UI.screen({
       tag: finished ? 'ALL 10 COUNTRIES DELIVERED' : region().name.toUpperCase() + ' · DELIVERED',
       title: finished ? '🎄 YOU SAVED CHRISTMAS 🎄' : 'MERRY CHRISTMAS!',
-      text: finished ? 'The last elf did it. Keep playing: collect every star and finish every quest.' : up ? up.name + ' is now open. ' + up.blurb : 'Delivered again.',
+      text: '',
       stats: `<div class="bigstars"><span>★</span><span>★</span><span>★</span></div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
         news.map(q => `<div class="reward">🏆 ${q.name}: ${q.gift}</div>`).join('') + progressBar(),
       buttons
@@ -333,6 +360,7 @@ G.Game = (() => {
   function gameOver(reason, stage) {
     stage = stage || g.mode;
     if (g.mode === 'result') return;
+    if (g.coop) return coopOver(reason);
     g.mode = 'result'; UI.showHud(false); UI.reticle(false); In.setTracking(false); g.vig = 0; UI.vignette(0);
     G.Quests.save();
     Snd.stopLoops(); Snd.music('lose');
@@ -356,6 +384,72 @@ G.Game = (() => {
   addEventListener('keydown', e => { if (e.code !== 'Escape') goFull(); });
   addEventListener('pointerdown', goFull);
 
+  // ---------- multiplayer ----------
+  const hudCoop = on => {
+    document.getElementById('hud').classList.toggle('coop', on);
+    document.querySelector('#healthBox label').textContent = on ? 'ELVES' : 'YOU';
+  };
+  function coopBegin() {
+    g.coop = true; g.region = 'europe'; g.level = 1; g.score = 0; g.kills = 0; g.pick = null;
+    cine(done => { Cine.reinforce(done); flyTo(1.2); }, () => coopPlay(true));
+  }
+  function coopPlay(tutorial) {
+    g.coop = true; g.score = 0; g.kills = 0; g.combo = 0; g.paused = false; g.hitStop = 0; g.inv = g.sinv = 0;
+    g.player = g.santa = C.maxHp;
+    UI.hideScreen(); UI.blood(false); UI.reticle(false); Title.show(false); FX.clear();
+    In.take('pause'); In.take('confirm');
+    G.Turret.clear(); G.Turret.park(Track.marks.park);
+    g.mode = 'base'; view = 'base';
+    G.Base.startCoop(tutorial);
+    hudCoop(true); UI.showHud(true);
+    stageTrack('base');
+    flyTo(2, 6);
+  }
+  function heal(n) { g.player = Math.min(C.maxHp, g.player + n); g.santa = Math.min(C.maxHp, g.santa + n); }
+  function coopOver(reason) {
+    const s = G.Base.coopStats, best = Math.max(s.wave, +read('coopwave', 0)), top = Math.max(Math.floor(g.score), +read('coopscore', 0));
+    write('coopwave', best); write('coopscore', top);
+    const time = Math.floor(s.time / 60) + ':' + String(Math.floor(s.time % 60)).padStart(2, '0');
+    const cell = (value, label) => `<div><b>${value}</b><span>${label}</span></div>`;
+    g.mode = 'result'; UI.showHud(false); g.vig = 0; UI.vignette(0);
+    Snd.stopLoops(); Snd.music('lose');
+    UI.screen({
+      tag: 'MULTIPLAYER · ' + reason.toUpperCase().replace(/\.$/, ''), title: 'WAVE ' + Math.max(1, s.wave),
+      stats: '<div class="final">' + cell(Math.floor(g.score), 'SCORE') + cell(time, 'TIME SURVIVED') + cell(g.kills, 'ELVES DEFEATED') +
+        cell(s.kills[0], 'PLAYER 1 TAKEDOWNS') + cell(s.kills[1], 'PLAYER 2 TAKEDOWNS') + cell(s.presents, 'PRESENTS LOADED') +
+        cell(s.builds, 'UPGRADES BUILT') + cell(best, 'BEST WAVE') + cell(top, 'BEST SCORE') + '</div>',
+      buttons: [['PLAY AGAIN', () => coopPlay(false)], ['MENU', menu]]
+    });
+    document.querySelector('.card').classList.add('wide');
+  }
+
+  // ---------- asset permissions and credits, read from credits.json ----------
+  const safeText = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  function creditList(data) {
+    return (data.sections || []).map(sec => `<h4>${safeText(sec.heading)}</h4>` + (sec.items || []).map(it => {
+      const line = [it.by && 'by ' + it.by, it.license].filter(Boolean).map(safeText).join(' · ');
+      const link = /^https?:\/\//i.test(it.link || '') ? `<a href="${safeText(it.link)}" target="_blank" rel="noopener">source ↗</a>` : '';
+      return `<div class="credit"><b>${safeText(it.name)}</b><span>${line} ${link}</span>${it.permission ? `<em>${safeText(it.permission)}</em>` : ''}</div>`;
+    }).join('')).join('');
+  }
+  async function credits() {
+    g.mode = 'map';
+    const open = (title, body) => {
+      UI.screen({ tag: '', title, stats: `<div class="credits">${body}</div>`, buttons: [['BACK', menu]] });
+      document.querySelector('.card').classList.add('wide');
+    };
+    open('CREDITS', 'Loading…');
+    try {
+      const res = await fetch('credits.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(res.status);
+      const data = await res.json();
+      if (g.mode === 'map') open(safeText(data.title || 'ASSET PERMISSIONS & CREDITS'), creditList(data));
+    } catch (e) {
+      console.warn('credits.json', e);
+      if (g.mode === 'map') open('CREDITS', location.protocol === 'file:' ? 'This page shows once the game is online: a browser cannot read <b>credits.json</b> from a file on disk.' : 'Could not read <b>credits.json</b>. Check that it is uploaded with the game and has no typing mistakes.');
+    }
+  }
+
   // ---------- title and menu ----------
   function title() {
     g.mode = 'title'; view = 'menu';
@@ -363,19 +457,22 @@ G.Game = (() => {
   }
   function menu() {
     UI.blood(false); Cine.stop(); Snd.stopLoops();
+    g.coop = false; hudCoop(false);
     if (worldName !== 'pole') newWorld('pole');
     G.Turret.clear(); G.Base.show(); G.Turret.park(Track.marks.park);
     g.mode = 'menu'; g.paused = false; UI.showHud(false); UI.reticle(false); g.vig = 0; UI.vignette(0);
     In.setTracking(false); view = 'menu';
     Title.show(true, false); Snd.music('title');
     const started = read('started', '0') === '1' || cleared().length > 0;
-    const stats = !canSave ? '⚠ This browser is blocking saves inside this page. Open the game in its own tab to keep your progress.'
-      : started ? `Progress saved ✓ · Delivered ${cleared().length} / ${G.REGIONS.length} · Best ${read('best', 0)}` : '';
+    const stats = !canSave ? '⚠ Saving is blocked here. Open the game in its own tab.' : '';
+    const two = G.Touch.on ? [] : [['MULTIPLAYER', coopBegin]];
+    const about = ['ASSET PERMISSIONS & CREDITS', credits, { cls: 'minor' }];
     UI.screen({
       art: true, credits: true, stats,
       buttons: started
-        ? [['CONTINUE', continueGame], ['NEW GAME', () => confirmWipe('NEW GAME?', newGame)], ['CLEAR SAVE', () => confirmWipe('ERASE ALL?', () => { wipe(); menu(); })]]
-        : [['NEW GAME', newGame]]
+        ? [['CONTINUE', continueGame], ['NEW GAME', () => confirmWipe('NEW GAME?', newGame)], ...two,
+          ['CLEAR SAVE', () => confirmWipe('ERASE ALL?', () => { wipe(); menu(); }), { cls: 'minor' }], about]
+        : [['NEW GAME', newGame], ...two, about]
     });
   }
   function confirmWipe(titleText, then) {
@@ -397,31 +494,32 @@ G.Game = (() => {
     failed: 'Motion capture could not load. Check your internet and try again.'
   };
   let atGate = false;
+  const framed = () => window.self !== window.top;
+  const address = () => /^https?:/.test(location.protocol) ? location.href.replace(/^http:/, 'https:') : 'https://thelastelf.yoq.workers.dev/';
   function cameraGate(problem) {
     g.mode = 'boot'; atGate = true;
     UI.screen({
       tag: 'YOUR CAMERA IS THE CONTROLLER',
       title: '📷<br>TURN ON CAMERA',
-      text: '💡 Sit in a well-lit room with your face clearly visible.\nHead aims 🙂  Closing your hand throws bombs ✊\nYou can\'t play without it. Nothing is recorded.',
-      stats: problem || 'Press <b>ALLOW</b> in your browser',
+      text: '💡 Sit in a well-lit room.\n🙂 Head aims  ·  ✊ Fist throws bombs\nNothing is recorded.',
+      stats: (problem || 'Press <b>ALLOW</b> in your browser') + (problem && framed() ? `<br><small>Button not working? Copy this into a new tab:</small><br><input class="addr" readonly value="${address()}" onpointerdown="event.stopPropagation()" onfocus="this.select()">` : ''),
       buttons: !problem ? [['WAITING…', () => {}, { off: true }]]
-        : [['TRY AGAIN', askCamera]].concat(window.self !== window.top ? [['OPEN IN NEW TAB', () => window.open(location.href, '_blank')]] : [])
+        : [['TRY AGAIN', askCamera]].concat(framed() ? [['OPEN IN NEW TAB', () => {}, { href: address() }]] : [])
     });
   }
   const passGate = () => { if (!atGate) return; atGate = false; title(); };
   let tries = 0;
   async function askCamera() {
-    const again = tries++ > 0, framed = window.self !== window.top;
+    const again = tries++ > 0, inFrame = framed();
     if (!G.Touch.on) cameraGate();
     atGate = true; g.mode = 'boot';
     // inside a frame the request can simply hang with no prompt at all
-    const slow = framed && again && setTimeout(() => { if (atGate) cameraGate('Still waiting for the camera. Open the game in its own tab.'); }, 8000);
+    const slow = inFrame && again && setTimeout(() => { if (atGate) cameraGate('Still waiting for the camera. Open the game in its own tab.'); }, 8000);
     const result = await In.request();
     clearTimeout(slow);
     if (!atGate) return;                       // developer mode already went past
     if (result === 'ok') return passGate();
     cameraGate(PROBLEMS[result]);
-    if (framed && again) window.open(location.href, '_blank');   // if the browser blocks this, the button is there
   }
   In.onDev = dev => {
     UI.toast(dev ? '🛠 DEVELOPER MODE: arrows aim, SPACE bombs' : 'Developer mode off', 2600);
@@ -431,7 +529,7 @@ G.Game = (() => {
   function togglePause() {
     if (!playing(g.mode)) return;
     g.paused = !g.paused;
-    if (g.paused) { Snd.stopLoops(); UI.screen({ tag: 'GAME PAUSED', title: 'PAUSED', buttons: [['RESUME', togglePause], ['QUIT', menu]] }); }
+    if (g.paused) { Snd.stopLoops(); UI.screen({ tag: 'GAME PAUSED', title: 'PAUSED', buttons: [['RESUME', togglePause], ['QUIT', menu]].concat(G.Touch.on ? [['PROBLEM REPORT', () => W.note('Report'), { cls: 'minor' }]] : []) }); }
     else { UI.hideScreen(); In.take('bomb'); In.take('confirm'); }
   }
 
@@ -443,7 +541,7 @@ G.Game = (() => {
       turret, player: g.player / C.maxHp, santa: g.santa / C.maxHp, score: g.score,
       multi: Math.min(5, 1 + Math.floor(g.combo / 25)), kills: g.kills, coins: G.Base.coins,
       bombs: g.bombs, cap: bombCap(), charge: g.charge, timer: stage.timer, hint: stage.hint,
-      label: g.mode === 'rush' || g.mode === 'base' ? 'NORTH POLE' : `${region().name.toUpperCase()} · LEVEL ${g.level}`,
+      label: g.coop ? 'MULTIPLAYER' : g.mode === 'rush' || g.mode === 'base' ? 'NORTH POLE' : `${region().name.toUpperCase()} · LEVEL ${g.level}`,
       progress: turret ? G.Turret.progress() : G.Base.progress,
       step: STEPS[g.mode]
     });
@@ -477,9 +575,10 @@ G.Game = (() => {
     if (playing(mode)) {
       g.inv -= dt; g.sinv -= dt;
       if ((g.comboT -= dt) <= 0) g.combo = 0;
+      g.rush -= dt;
     }
     if (isTurret(mode)) {
-      g.player = Math.min(C.maxHp, g.player + C.regen * hard().regen * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * hard().regen * dt);
+      if ((g.calm += dt) > C.regenDelay) { g.player = Math.min(C.maxHp, g.player + C.regen * hard().regen * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * hard().regen * dt); }
       chargeBomb(dt / C.bombSeconds);
       G.Turret.update(dt);
       if (g.mode === mode && G.Turret.done) {
@@ -511,6 +610,7 @@ G.Game = (() => {
     // the title picture hides the 3D world, so skip drawing it
     if (g.mode === 'title' || g.mode === 'boot' || g.mode === 'menu') return;
     W.adapt(real);
+    G.Assets.rim.value = G.LOW || W.lite ? 0 : 1;
     const a = FX.shakeAmt * 0.25, ox = rand(-a, a), oy = rand(-a, a);
     camera.position.x += ox; camera.position.y += oy;
     W.renderer.render(scene, camera);
@@ -531,5 +631,5 @@ G.Game = (() => {
     headphones();
   }
 
-  return { start, state: g, diff, hard, region, quick, get sight() { return murk > 0.1 ? 1.6 / scene.fog.density : 1e9; }, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
+  return { start, heal, state: g, diff, hard, region, quick, get sight() { return murk > 0.1 ? 1.6 / scene.fog.density : 1e9; }, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
 })();

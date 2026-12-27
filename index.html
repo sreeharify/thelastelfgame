@@ -5,7 +5,7 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>The Last Elf</title>
-<link rel="stylesheet" href="style.css?v=11">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <div id="loader">
@@ -45,7 +45,7 @@
   <div id="bombBox" class="panel">
     <div id="bombSlots"></div>
     <div id="bombBar"><div id="bombFill"></div></div>
-    <small id="bombHelp">CLOSE FIST to throw · open to re-arm</small>
+    <small id="bombHelp">✊ throw</small>
   </div>
   <div id="gesture" class="hidden">
     <div class="keycaps"><b>▲</b><b>◀</b><b>▼</b><b>▶</b></div>
@@ -59,6 +59,11 @@
       <g class="open"><path class="body" d="M54 144 L50 100 L28 74 q-5 -10 6 -11 l20 17 L50 28 q7 -10 14 0 l4 40 L72 14 q8 -10 15 0 l1 54 L96 20 q10 -8 14 3 l-7 50 L114 42 q11 -6 13 6 l-12 52 L106 144 Z"/><text x="80" y="124">OPEN</text></g>
       <g class="shut"><path class="body" d="M54 144 L46 108 Q36 82 50 68 q4 -16 18 -10 q8 -12 20 -2 q12 -8 20 4 q16 -2 16 18 l-4 34 L106 144 Z"/><path class="line" d="M68 60 v24 M88 58 v26 M108 62 v24 M46 94 q22 -8 44 4"/><text x="80" y="124">CLOSE</text></g>
     </svg>
+  </div>
+  <div id="duo" class="hidden">
+    <div class="p1"><h3>PLAYER 1</h3><div class="keycaps"><b>W</b><b>A</b><b>S</b><b>D</b></div><span>✓</span></div>
+    <div class="p2"><h3>PLAYER 2</h3><div class="keycaps"><b>▲</b><b>◀</b><b>▼</b><b>▶</b></div><span>✓</span></div>
+    <p>Move to get ready · your guns fire by themselves · stand on a ring to build</p>
   </div>
   <div id="stick" class="hidden"><i></i></div>
   <button id="bombBtn" class="hidden">💣</button>
@@ -103,8 +108,6 @@
     <p id="screenText"></p>
     <div id="screenStats"></div>
     <div id="buttons" class="buttons"></div>
-    <div class="keys">Click, or ← → and ENTER · P pause · C re-centre head</div>
-    <div id="credits">Models (modified): Santa by ktosnapewno13242, Elf Mage by micaelsampaio and Demon by Christopher. campos, CC BY 4.0 · Kenney Holiday Kit &amp; UI Audio · soresa-assets</div>
   </div>
 </div>
 
@@ -113,6 +116,6 @@
   <div id="camStatus">Starting camera…</div>
 </div>
 
-<script src="boot.js?v=11"></script>
+<script src="boot.js?v=13"></script>
 </body>
 </html>

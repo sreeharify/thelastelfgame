@@ -14,6 +14,7 @@ G.Turret = (() => {
 
   let mode = 'idle', s = 0, speed = 0, alt = 0, turn = 0, phi = 0, phiGoal = 0, fireT = 0, done = false, settle = 0;
   let steps = [], index = 0, step = null, stepT = 0, spawnT = 0, barS = 0, lookAtBar = 0, pause = 0, tut = null;
+  const rolled = V();
   let extraT = 0, phiV = 0, kick = 0, heading = null, climb = 0, bob = 0;
   let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, clearT = 0, lastToast = 0, sledLift = 0, parked = false;
 
@@ -45,6 +46,14 @@ G.Turret = (() => {
     const here = frame(), flying = mode === 'fly' || alt > 0.5;
     car.position.copy(here.pos).y += speed ? Math.sin(t * 24) * 0.02 : flying ? Math.sin(t * 3) * 0.15 : 0;
     car.lookAt(tmp.copy(car.position).sub(here.dir));
+    // wheels roll by the distance covered; the step is capped so they never seem to spin backwards
+    const roll = (car.position.x - rolled.x) * here.dir.x + (car.position.z - rolled.z) * here.dir.z;
+    rolled.copy(car.position);
+    if (!flying && Math.abs(roll) < 5 && Math.abs(roll) > 0.0005) for (const w of car.userData.wheels) w.tyre.rotation.x -= Math.max(-0.3, Math.min(0.3, roll / 0.555));
+    car.userData.sheen.value = G.LOW ? 0 : 1;
+    for (const b of car.userData.beams) b.visible = !G.LOW && !W.lite && !flying;
+    car.userData.shade.visible = !flying;
+    car.userData.shadeMat.visible = !G.LOW;
     let sp, sd;
     if (mode === 'rush' || parked) {                       // the sledge waits at the base
       const a = Track.at(Track.marks.park + 8); sp = a.pos; sd = a.dir;
@@ -68,6 +77,7 @@ G.Turret = (() => {
 
   function clear() {
     enemies.length = bombs.length && 0;
+    FX.clearShots(); lobT = 2; fanT = 3;
     for (const list of [jeeps, ufos, blocks, bombs, lanterns, pinatas]) { list.forEach(o => scene.remove(o.m)); list.length = 0; }
     enemies.length = 0;
     gun.visible = false; tut = null; step = null; UI.reticle(false); UI.gesture(null); UI.boss(null);
@@ -100,6 +110,7 @@ G.Turret = (() => {
     lastBomb = G.Game.state.t;
     car.userData.rollbar.forEach(m => m.visible = false);
     car.userData.wheel.rotation.z = 0;
+    car.userData.screen.draw(3);
     if (mode === 'fly') { flightPath(); rockets(true); car.userData.wheels.forEach(w => w.wheel.rotation.z = w.s * Math.PI / 2); }
 
     const many = G.Game.hard().count, rear = (n, boss) => ({ type: 'rear', n: Math.round(n * (1 + (many - 1) * 0.5)), boss }), quick = G.Game.quick(), extra = Math.floor(level / 3);
@@ -175,7 +186,8 @@ G.Turret = (() => {
     if (e.swing) swing(e, dt, () => {
       const from = e.pos.clone().setY(e.pos.y + 3.5), to = car.position.clone().setY(car.position.y + 1.5);
       FX.tracer(from, to, 0xff3010, 0.45, 0.2); FX.puff(to, 0xff3010, 3, 0.2); FX.shake(0.35);
-      for (let i = 0; i < 3; i++) { G.Game.state.inv = 0; gotHit(); }
+      G.Game.state.inv = 0; gotHit(12, 'player');
+      if (santa().visible) gotHit(5, 'santa');
     });
   }
   function swing(e, dt, strike) {
@@ -283,12 +295,48 @@ G.Turret = (() => {
     FX.explosion(b.pos, 0.6); FX.burst(tmp.copy(b.pos).setY(b.pos.y + 1), 0x8a5a2c, 22, 11, 0.45); Snd.play('barricade_break');
     G.Game.addScore(300, b.pos.clone().setY(b.pos.y + 2), 'SMASH');
   }
-  function gotHit() {
-    G.Game.hurt('player', C.hitDamage);
+  // most hits land on your jeep; while the sledge is with you, some find Santa
+  function gotHit(amount = 2.5, who) {
+    G.Game.hurt(who || (santa().visible && Math.random() < 0.3 ? 'santa' : 'player'), amount);
     if (++hitsTaken % 6 === 0) remind();
   }
   function remind() {
     if (G.Game.state.bombs > 0 && G.Game.state.t - lastToast > 12) { lastToast = G.Game.state.t; UI.toast(!In.state.fallback ? '✊ CLOSE YOUR FIST to throw a bomb!' : G.Touch.on ? 'Tap 💣 to throw a bomb!' : 'Press SPACE to throw a bomb!'); }
+  }
+
+  // ---------- thrown attacks: shoot them out of the air ----------
+  let lobT = 2, fanT = 3;
+  const onJeep = () => tmpCar.copy(car.position).setY(car.position.y + 2.4);
+  const tmpCar = V();
+  function lob(e, kind, dmg, time, hp) {
+    const from = e.pos.clone().setY(e.pos.y + (e.d ? e.d.scale * 1.6 : 2.3));
+    if (FX.throwAt(kind, from, onJeep, time, dmg, 3, hp)) Snd.play(kind === 'fire' ? 'boss_attack' : 'jump');
+  }
+  function updateAttacks(dt) {
+    FX.updateShots(dt, o => { FX.shake(0.25); G.Game.state.inv = 0; gotHit(o.dmg); });
+    if (tut || mode === 'rush' || settle > 0 || !step) return;
+    const level = G.Game.state.level;
+    // one thrower at a time, more often on later maps
+    if ((lobT -= dt) <= 0) {
+      lobT = level < 2 ? 1.7 : Math.max(0.4, 1.15 * Math.pow(0.87, level - 2));
+      const able = enemies.filter(e => e.type !== 'grimdall' && e.pos.distanceTo(car.position) > 12 && e.pos.distanceTo(car.position) < 60);
+      if (able.length) {
+        const e = able[Math.floor(rand(0, able.length))];
+        if (e.type === 'snowman' || e.type === 'brute') lob(e, 'snow', 9, 2.1, 8); else lob(e, 'ice', 5, 1.8, 4);
+      }
+      for (const j of jeeps) if (j.blocker && Math.random() < 0.35) lob(j, 'fire', 8, 2.2, 8);
+    }
+    // Grimdall's fire: a single ball on the first map, fans of them afterwards, faster when he is badly hurt
+    if ((fanT -= dt) <= 0) {
+      const all = enemies.filter(e => e.type === 'grimdall');
+      if (!all.length) { fanT = 1.5; return; }
+      const rage = all[0].hp < all[0].max * 0.5 ? 0.6 : 1;
+      fanT = (level < 2 ? 4.5 : 3) * rage;
+      for (const e of all) for (let i = 0, n = level < 2 ? 1 : Math.min(5, 1 + level); i < n; i++) {
+        const from = e.pos.clone().add(V((i - (n - 1) / 2) * 2.2, 5 + Math.sin(i * 2) * 0.8, 0));
+        FX.throwAt('fire', from, onJeep, 2 + i * 0.22, 8, 2, 8);
+      }
+    }
   }
 
   // ---------- enemy behaviour ----------
@@ -309,7 +357,7 @@ G.Turret = (() => {
         if (gap < 3.8) {
           place(e); enemies.splice(i, 1);
           if (mode === 'city') { G.Game.breach(e); return; }          // one inside = defeat
-          gotHit(); FX.puff(e.pos.clone().setY(e.pos.y + 1), 0xff2030, 2, 0.2); continue;
+          gotHit(e.type === 'brute' ? 14 : e.type === 'runner' ? 4 : 6); FX.puff(e.pos.clone().setY(e.pos.y + 1), 0xff2030, 2, 0.2); continue;
         }
       }
       place(e);
@@ -337,11 +385,11 @@ G.Turret = (() => {
         if (j.burst <= 0) j.burst = 4;
         j.cool = --j.burst > 0 ? 0.11 : rand(1.6, 3.2);
         const from = tmp.set(0, 2.3, 1.9).applyQuaternion(j.m.quaternion).add(j.pos).clone();
-        const hit = Math.random() < Math.min(0.55, 0.2 * G.Game.hard().count);
+        const hit = Math.random() < Math.min(0.75, 0.45 * G.Game.hard().count);
         const to = car.position.clone().add(V(rand(-1, 1) * (hit ? 0.4 : 3), rand(1, 2.4), rand(-1, 1) * (hit ? 0.4 : 3)));
         FX.tracer(from, to, 0xff4030, 0.07, 0.09); FX.puff(from, 0xff5020, 0.9, 0.08);
         Snd.play('enemy_gun');
-        if (hit) gotHit();
+        if (hit) gotHit(2.2);
       }
     }
   }
@@ -354,11 +402,11 @@ G.Turret = (() => {
       u.m.position.copy(u.pos); u.m.rotation.y += dt * 2;
       if ((u.cool -= dt) <= 0 && u.gap < 60) {
         u.cool = rand(2, 4);
-        const hit = Math.random() < 0.4;
+        const hit = Math.random() < 0.6;
         const to = car.position.clone().add(V(rand(-1, 1) * (hit ? 0.3 : 4), rand(1, 2.6), rand(-1, 1) * (hit ? 0.3 : 4)));
         FX.tracer(u.pos.clone(), to, 0x50ff90, 0.16, 0.14); FX.puff(u.pos, 0x40ff80, 2, 0.12);
         Snd.play('laser');
-        if (hit) gotHit();
+        if (hit) gotHit(4);
       }
     }
   }
@@ -438,7 +486,7 @@ G.Turret = (() => {
   // ---------- gun and bombs ----------
   const roll = base => base * rand(1 - C.damageSpread, 1 + C.damageSpread);
   let numberT = 0, numberSum = 0;
-  const mid = (o, out) => out.copy(o.pos).setY(o.pos.y + (o.prop ? 0 : o.type ? o.d.scale * 1.1 : o.m && jeeps.includes(o) ? 1.5 : ufos.includes(o) ? 0 : 1.1));
+  const mid = (o, out) => out.copy(o.pos).setY(o.pos.y + (o.prop || o.shot ? 0 : o.type ? o.d.scale * 1.1 : o.m && jeeps.includes(o) ? 1.5 : ufos.includes(o) ? 0 : 1.1));
 
   // every bullet is a small explosion: full damage to the target, part of it to whatever is close
   function shoot(point, target) {
@@ -450,18 +498,20 @@ G.Turret = (() => {
       const dx = e.pos.x - point.x, dz = e.pos.z - point.z, d2 = dx * dx + dz * dz;
       if (d2 < r * r && Math.abs(e.pos.y - point.y) < 4) damage(e, roll(C.gunDamage) * C.splashShare * (1 - Math.sqrt(d2) / r * 0.4));
     }
+    for (const o of FX.shots.slice()) if (o !== target && o.pos.distanceTo(point) < r && (o.hp -= main * 0.5) <= 0) FX.popShot(o);
     FX.puff(point, 0xff8a20, rand(1.1, 1.8), 0.13);
     if (Math.random() < 0.5) FX.burst(point, 0xffd36b, 2, 6, 0.09);
     if (!target) return;
     numberSum += main;
     if (numberT <= 0) { numberT = 0.14; G.Game.number(Math.round(numberSum), point); numberSum = 0; }
     Snd.play('hit');
+    if (target.shot) { if ((target.hp -= main) <= 0) FX.popShot(target); return; }
     if (target.prop) return popProp(target);
     if (isBlock) { if (!(tut)) hitBlock(target, main); }   // while learning, only bombs break it
     else damage(target, main);
   }
 
-  const alive = o => o && (o.prop ? lanterns.includes(o) || pinatas.includes(o) : blocks.includes(o) ? true : o.hp > 0 && (enemies.includes(o) || jeeps.includes(o) || ufos.includes(o)));
+  const alive = o => o && (o.shot ? FX.shots.includes(o) && o.hp > 0 : o.prop ? lanterns.includes(o) || pinatas.includes(o) : blocks.includes(o) ? true : o.hp > 0 && (enemies.includes(o) || jeeps.includes(o) || ufos.includes(o)));
   // a bomb thrown at something follows it and cannot miss
   function tossBomb(point, ref) {
     const g = G.Game.state;
@@ -484,7 +534,9 @@ G.Turret = (() => {
       const p = b.to, hit = alive(b.ref) ? b.ref : null;
       scene.remove(b.m); bombs.splice(i, 1);
       FX.explosion(p, 1.6); Snd.play('explosion'); G.Game.state.hitStop = 0.08;
-      if (hit && hit.prop) popProp(hit);
+      FX.shots.slice().forEach(o => { if (o.pos.distanceTo(p) < 13) FX.popShot(o); });
+      if (hit && hit.shot) FX.popShot(hit);
+      else if (hit && hit.prop) popProp(hit);
       else if (hit && !blocks.includes(hit)) damage(hit, roll(260), null, true);
       for (const list of [enemies, jeeps, ufos]) for (let j = list.length - 1; j >= 0; j--) {
         const e = list[j];
@@ -497,7 +549,7 @@ G.Turret = (() => {
   // no lock: take whatever is nearest to where you are looking
   function nearSight() {
     let best = null, score = 0.3;
-    for (const list of [enemies, jeeps, ufos, blocks]) for (const o of list) {
+    for (const list of [enemies, jeeps, ufos, blocks, FX.shots]) for (const o of list) {
       const p = mid(o, V()).project(camera);
       if (p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05 || mid(o, V()).distanceTo(camera.position) > G.Game.sight) continue;
       const d = Math.hypot(p.x - ndc.x, (p.y - ndc.y) / camera.aspect);
@@ -532,6 +584,7 @@ G.Turret = (() => {
       for (const u of ufos) consider(u, 2.4);
       for (const b of blocks) consider(b, 1.4);
       for (const o of lanterns.concat(pinatas)) consider(o, 1.2);
+      for (const o of FX.shots) consider(o, 1.3);
     }
     const aim = lock ? lock.point : ray.ray.at(40, V());
     UI.reticle(ready, ndc.x, ndc.y, !!lock);
@@ -551,7 +604,7 @@ G.Turret = (() => {
       gun.userData.barrel.rotation.z += dt * 30;
       gun.updateMatrixWorld(true);
       for (let n = 0; fireT <= 0 && n < 3; n++) {
-        fireT += 1 / C.fireRate;
+        fireT += 1 / (C.fireRate * (G.Game.state.rush > 0 ? 1.6 : 1));
         const point = lock.point.clone().add(V(rand(-0.45, 0.45), rand(-0.35, 0.35), rand(-0.45, 0.45)));
         FX.tracer(gun.localToWorld(V(0, 0, -1.35)), point, G.Quests.bonus.rainbow ? [0xff4060, 0xffd030, 0x40ff90, 0x50a0ff][Math.floor(rand(0, 4))] : undefined);
         gun.userData.flash.visible = true; gun.userData.flash.material.rotation = rand(0, 6);
@@ -657,6 +710,7 @@ G.Turret = (() => {
 
     const lift = mode === 'chase' && type === 'front' && blocks.length ? 11 : 0;
     sledLift += (lift - sledLift) * Math.min(1, dt * 2);
+    updateAttacks(dt);
     drawVehicles(t);
     if (mode === 'chase' || mode === 'fly') seatSanta();
     if (mode !== 'fly' && speed > 3 && !G.LOW) for (const side of [-1.3, 1.3]) if (Math.random() < dt * speed)
@@ -701,6 +755,10 @@ G.Turret = (() => {
     out.pos.y += Math.sin(bob) * 0.022 * rumble + Math.sin(t * 1.9) * 0.012;
     out.pos.x += Math.sin(t * 0.8) * 0.025; out.pos.z += Math.cos(bob * 0.5) * 0.012 * rumble;
     out.look.set(flat.x * Math.cos(pitch), Math.sin(pitch), flat.z * Math.cos(pitch)).add(out.pos);
+    // the engine: a tiny fast tremble on top
+    const buzz = rumble * 0.0045;
+    out.pos.y += (Math.sin(t * 37) + Math.sin(t * 53)) * buzz;
+    out.look.y += Math.sin(t * 29) * buzz * 0.5; out.look.x += Math.sin(t * 43) * buzz * 0.4;
     out.roll = -here.curve * Math.cos(yaw) * speed * 0.05 - phiV * 0.012 - st.x * 0.012 + Math.sin(bob * 0.5) * 0.004 * rumble + (mode === 'fly' ? Math.sin(t * 1.3) * 0.04 : 0);
     out.fov = 72 + Math.min(5, speed * 0.16) - kick * 0.35;
   }

@@ -174,7 +174,9 @@ G.Audio = (() => {
       a.loop = key !== 'win' && key !== 'lose';
       // about a second and a half to fade in or out
       f.gain += Math.max(-dt * 0.25, Math.min(dt * 0.22, (on ? level : 0) - f.gain));
-      a.volume = Math.max(0, Math.min(1, f.gain));
+      // the title song fades out before it loops and fades back in after
+      const d = a.duration, edge = key === 'title' && d > 8 && isFinite(d) ? Math.max(0.03, Math.min(1, a.currentTime / 2.5, (d - a.currentTime) / 3.5)) : 1;
+      a.volume = Math.max(0, Math.min(1, f.gain * edge));
       if (on && a.paused && !(a.ended && !a.loop)) a.play().catch(() => {});
       else if (!on && f.gain <= 0.001 && !a.paused) a.pause();
     }

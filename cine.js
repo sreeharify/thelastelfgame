@@ -29,8 +29,9 @@ G.Cine = (() => {
   }
   function finish() {
     active = false;
+    G.Turret.car.userData.wasOut = G.Turret.car.userData.driver.visible;    // hide him only once the camera arrives
     dress(true); G.Turret.car.userData.driver.visible = false;
-    UI.cinema(false); phone(false); dash(false); black(false); Snd.stopLoops(); Snd.hush('siren');
+    UI.cinema(false); phone(false); black(false); Snd.stopLoops(); Snd.hush('siren');
     const d = after; after = null;
     if (d) d();
   }
@@ -55,7 +56,7 @@ G.Cine = (() => {
   function stop() {
     if (!active) return;
     active = false; after = null;
-    UI.cinema(false); phone(false); dash(false); black(false); clear();
+    UI.cinema(false); phone(false); black(false); clear();
   }
   function clear() { extras.forEach(e => e.m && scene.remove(e.m)); extras.length = 0; }
   const draw = () => { for (const e of extras) if (e.type) Swarm.add(e); };
@@ -72,7 +73,6 @@ G.Cine = (() => {
   }
 
   const phone = v => $('phone').classList.toggle('show', v);
-  const dash = v => { const s = G.Turret.car.userData.screen; if (s) s.unit.visible = v; };
   const black = (v, text = '') => { $('black').classList.toggle('show', v); if (v) $('blackText').innerHTML = text; };
 
   // ---------- the porch you start on ----------
@@ -185,18 +185,18 @@ G.Cine = (() => {
           handheld(want, 0.04);
         } },
       { time: 6,
-        enter() { dash(true); G.Turret.car.userData.screen.draw(0); Snd.play('screen_beep'); },
+        enter() { this.phase = 0; G.Turret.car.userData.screen.draw(0); Snd.play('screen_beep'); },
         frame(tm, k, dt, want) {
           circle(dt);
           // sit in the driver's seat and look down at the screen in the dashboard
           const car = G.Turret.car; car.updateMatrixWorld();
-          car.localToWorld(want.pos.set(0.05, 2.22, 0.22));
-          car.localToWorld(want.look.set(0.2, 1.76, -0.9)); want.roll = 0; want.fov = 56;
+          car.localToWorld(want.pos.set(-0.42, 2.34, -0.1));
+          car.localToWorld(want.look.set(-0.62, 2.0, -1.3)); want.roll = 0; want.fov = 56;
           handheld(want, 0.006);
           const phase = tm > 3.8 ? 3 : tm > 2.4 ? 2 : tm > 1.1 ? 1 : 0;
           if (phase !== this.phase) { this.phase = phase; car.userData.screen.draw(phase); if (phase) Snd.play('screen_beep'); }
         },
-        exit() { dash(false); Snd.play('jump'); } },
+        exit() { Snd.play('jump'); } },
       { time: 2.6, sub: 'TO THE GUN!',
         frame(tm, k, dt, want) {
           circle(dt);
@@ -259,13 +259,7 @@ G.Cine = (() => {
     }
   });
 
-  // a quick dip through black hides the jump to the end of the journey
-  function blink() {
-    const b = $('black'); $('blackText').innerHTML = ''; b.classList.add('show');
-    setTimeout(() => b.classList.remove('show'), 250);
-  }
   function arriveBase(done) {
-    blink();
     const k = Track.marks, santa = G.Base.santa;
     const wave = () => {
       santa.visible = true; M.animSanta(santa, { wave: true }, total);
@@ -273,12 +267,11 @@ G.Cine = (() => {
     };
     wave.atBase = true;
     const shot = driveShot(k.park - 80, k.park, wave);
-    Object.assign(shot, { music: 'arrival', title: 'NORTH POLE BASE', sub: 'Santa is waiting' });
+    Object.assign(shot, { music: 'arrival', title: 'NORTH POLE BASE', sub: '' });
     play([shot], done);
   }
 
   function arriveCity(name, done) {
-    blink();
     const k = Track.marks;
     let boom = 0;
     const shot = driveShot(k.city - 95, k.city, (tm, p, dt) => {
@@ -290,7 +283,7 @@ G.Cine = (() => {
       }
       G.Turret.seatSanta();
     });
-    Object.assign(shot, { music: 'arrival', title: name.toUpperCase(), sub: 'You made it' });
+    Object.assign(shot, { music: 'arrival', title: name.toUpperCase(), sub: '' });
     play([shot], done);
   }
 
@@ -298,7 +291,7 @@ G.Cine = (() => {
   function takeoff(done) {
     const k = Track.marks;
     let roar = false;
-    play([{ time: 10, outside: true, music: 'arrival', title: 'PRESENTS DELIVERED', sub: 'Rockets on. Heading home!',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'PRESENTS DELIVERED', sub: '',
       enter() { roar = false; },
       frame(tm, p, dt, want) {
         const up = smooth((tm - 2.5) / 7) * 34, spin = smooth((tm - 3.5) / 4);
@@ -319,9 +312,8 @@ G.Cine = (() => {
 
   // coming down out of the sky onto your own base
   function landing(done) {
-    blink();
     const k = Track.marks;
-    play([{ time: 10, outside: true, music: 'arrival', title: 'HOME', sub: 'Merry Christmas',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'HOME', sub: '',
       frame(tm, p, dt, want) {
         const down = (1 - smooth(tm / 8)) * 34;
         const d = k.park - (1 - smooth(tm / 8)) * 60;
@@ -340,7 +332,7 @@ G.Cine = (() => {
   // pulling out with the sledge loaded
   function depart(name, from, done) {
     const k = Track.marks;
-    play([{ time: 10, outside: true, music: 'arrival', title: 'NEXT STOP: ' + name.toUpperCase(), sub: 'Deliver every present',
+    play([{ time: 10, outside: true, music: 'arrival', title: 'NEXT STOP: ' + name.toUpperCase(), sub: '',
       frame(tm, p, dt, want) {
         const d = from - 90 + smooth(p * 0.9) * 90;
         G.Turret.drive(d, 14, total); G.Turret.seatSanta();
@@ -352,5 +344,20 @@ G.Cine = (() => {
       } }], done);
   }
 
-  return { play, update, draw, stop, opening, arriveBase, arriveCity, takeoff, landing, depart, get active() { return active; } };
+  // multiplayer: your assistant reports for duty
+  function reinforce(done) {
+    G.Base.gather();
+    const look = V(-7.5, 1.6, 9.5);
+    play([{ time: 8.5, outside: false, jeep: true, music: 'arrival', title: 'REINFORCEMENTS', sub: '',
+      frame(tm, p, dt, want) {
+        G.Base.reinforce(tm, dt);
+        const close = smooth((tm - 2.2) / 2);
+        want.pos.set(-1.5 - close * 4.5 + Math.sin(tm * 0.25), 6.5 - close * 3.4, 24 - close * 4.5);
+        want.look.copy(look).add(V(-close * 1.3, close * 0.2, close * 1.2));
+        want.roll = 0; want.fov = 50;
+        handheld(want, 0.03);
+      } }], done);
+  }
+
+  return { play, update, draw, stop, reinforce, opening, arriveBase, arriveCity, takeoff, landing, depart, get active() { return active; } };
 })();

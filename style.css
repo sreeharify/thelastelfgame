@@ -58,10 +58,10 @@ h1{font-size:clamp(36px,7vw,68px);font-weight:200;letter-spacing:8px;line-height
 #screenStats{margin:14px 0;font-size:18px;line-height:1.7}
 #screenStats .stars{font-size:40px;color:var(--gold)}
 .buttons{display:flex;gap:16px;justify-content:center;margin:18px 0}
-button{border:0;border-radius:18px;padding:16px 34px;font-size:21px;font-weight:900;letter-spacing:2px;color:#fff;cursor:pointer;
+button,#buttons a{border:0;border-radius:18px;padding:16px 34px;font-size:21px;font-weight:900;letter-spacing:2px;color:#fff;cursor:pointer;
   background:linear-gradient(#57b7ff,#2377d8);box-shadow:0 7px 0 #14549c,0 12px 24px rgba(0,0,0,.4);text-shadow:0 2px 0 rgba(0,0,0,.3);opacity:.7}
-button.first{background:linear-gradient(#5be36a,#1fa83a);box-shadow:0 7px 0 #11702a,0 12px 24px rgba(0,0,0,.4)}
-button.sel{opacity:1;transform:translateY(-4px) scale(1.08);outline:3px solid #fff}
+button.first,#buttons a.first{background:linear-gradient(#5be36a,#1fa83a);box-shadow:0 7px 0 #11702a,0 12px 24px rgba(0,0,0,.4)}
+button.sel,#buttons a.sel{opacity:1;transform:translateY(-4px) scale(1.08);outline:3px solid #fff}
 .keys{font-size:11px;opacity:.5;margin-top:14px}
 
 #camBox{position:fixed;right:20px;bottom:20px;width:170px;border-radius:14px;overflow:hidden;background:#000;border:1px solid rgba(255,255,255,.2)}
@@ -369,7 +369,9 @@ body:has(#boss:not(.hidden)) #toast{top:150px}
 @keyframes bit{to{transform:translate(var(--x),var(--y)) rotate(220deg) scale(.2);opacity:0}}
 .card.jolt{animation:jolt .28s}
 @keyframes jolt{25%{transform:translate(0,9px)}55%{transform:translate(0,-5px)}80%{transform:translate(0,2px)}}
-#blackNote{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;max-width:80vw;padding:14px 20px;border-radius:14px;background:#17325c;color:#fff;font-size:14px;text-align:center}
+#blackNote{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:60;width:max-content;max-width:92vw;padding:14px 18px;border-radius:14px;background:#17325c;color:#fff;font-size:13px;text-align:center}
+#blackNote pre{white-space:pre-wrap;text-align:left;font-size:11px;line-height:1.5;margin:8px 0;user-select:text}
+#blackNote button{font-size:11px;padding:8px 10px;border-radius:9px;box-shadow:none;opacity:1}
 .unlock{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:rgba(3,8,20,.9);animation:fadeIn .4s both;text-align:center;padding:12px}
 .unlock h2{color:var(--gold);letter-spacing:5px;font-size:clamp(16px,3vw,28px)}
 .unlock h3{font-size:clamp(20px,3.4vw,34px);letter-spacing:3px}
@@ -380,3 +382,38 @@ body:has(#boss:not(.hidden)) #toast{top:150px}
 @keyframes pop{from{transform:scale(.3) rotateY(90deg)}to{transform:none}}
 @keyframes colour{to{filter:none}}
 @keyframes unlock{0%,45%{transform:rotate(0)}10%,30%{transform:rotate(-16deg)}20%,40%{transform:rotate(16deg)}70%{transform:scale(1.8);opacity:1}100%{transform:scale(3);opacity:0}}
+
+/* ---------- menu, multiplayer, credits ---------- */
+#screenText{white-space:pre-line}
+#screenTag:empty,#screenStats:empty{display:none}
+.card.menu .buttons{flex-wrap:wrap;align-items:center;gap:14px 16px}
+.card.menu{width:min(820px,94vw)}
+button.minor{flex:none;font-size:12px;padding:9px 16px;border-radius:12px;background:rgba(20,40,76,.85);box-shadow:0 4px 0 #0b1426}
+#hud.coop #stageSteps,#hud.coop #progress{display:none}
+#hud.coop #healthBox label{width:48px}
+#duo{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:18px 40px;padding:18px 26px;border-radius:22px;background:rgba(6,12,28,.82);width:max-content;max-width:94vw;text-align:center}
+#duo>div{position:relative;display:flex;flex-direction:column;align-items:center;gap:10px}
+#duo h3{font-size:13px;letter-spacing:4px;color:#ffd24a}
+#duo .p2 h3{color:#5fd8ff}
+#duo .keycaps{display:grid;grid-template-columns:repeat(3,42px);grid-template-areas:". u ." "l d r";gap:5px}
+#duo .keycaps b{display:flex;align-items:center;justify-content:center;height:42px;border-radius:9px;background:#eef6ff;color:#14213d;box-shadow:0 4px 0 #7d93b8;font-size:17px;animation:tap 2s infinite}
+#duo .keycaps b:nth-child(1){grid-area:u}#duo .keycaps b:nth-child(2){grid-area:l;animation-delay:.5s}#duo .keycaps b:nth-child(3){grid-area:d;animation-delay:1s}#duo .keycaps b:nth-child(4){grid-area:r;animation-delay:1.5s}
+#duo>div span{position:absolute;right:-14px;top:-6px;font-size:24px;color:#55e08a;opacity:0}
+#duo>div.done span{opacity:1}
+#duo p{flex-basis:100%;font-size:12px;opacity:.75;letter-spacing:1px}
+@keyframes tap{0%,18%,100%{transform:none;background:#eef6ff}8%{transform:translateY(3px);background:#ffd24a}}
+.final{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.final div{background:rgba(255,255,255,.07);border-radius:14px;padding:10px 6px;line-height:1.3}
+.final b{display:block;font-size:26px}
+.final span{font-size:10px;letter-spacing:2px;opacity:.65}
+.credits{max-height:52vh;overflow:auto;text-align:left;font-size:13px;line-height:1.5;padding-right:6px}
+.credits h4{color:#ffd24a;letter-spacing:3px;font-size:12px;margin:14px 0 6px}
+.credit{display:flex;flex-direction:column;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.06);margin-bottom:6px}
+.credit span{opacity:.8}.credit em{font-style:normal;opacity:.65;font-size:12px}.credit a{color:#7cc8ff}
+
+/* the ELF-DRIVE screen, always in view while on the gun */
+#nav{position:fixed;left:20px;bottom:108px;width:190px;height:auto;border-radius:10px;border:2px solid rgba(255,255,255,.3);box-shadow:0 6px 18px rgba(0,0,0,.5);pointer-events:none;z-index:1;display:none}
+body.mobile #nav{left:8px;bottom:auto;top:120px;width:108px}
+
+#buttons a{text-decoration:none;text-align:center}
+input.addr{margin-top:6px;width:min(360px,70vw);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;text-align:center;user-select:text;pointer-events:auto}

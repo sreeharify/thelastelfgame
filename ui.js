@@ -64,6 +64,12 @@ G.UI = (() => {
     cache.gesture = kind;
     $('gesture').className = kind ? kind + (G.Input.state.fallback && kind !== 'move' ? ' keys' : '') : 'hidden';
   }
+  // the two sets of keys, ticked off as each player tries theirs
+  function duo(ready) {
+    const el = $('duo');
+    el.classList.toggle('hidden', !ready);
+    if (ready) [...el.children].forEach((c, i) => c.classList.toggle('done', ready[i]));
+  }
   function boss(share) {
     $('boss').classList.toggle('hidden', share == null);
     if (share == null) return;
@@ -80,7 +86,7 @@ G.UI = (() => {
 
   // ---------- menus (mouse or keyboard) ----------
   let buttons = [], selected = 0;
-  const els = () => [...$('buttons').querySelectorAll('button')];
+  const els = () => [...$('buttons').children];
   function highlight() { els().forEach((b, i) => b.classList.toggle('sel', i === selected)); }
   function screen(o) {
     $('banner').classList.remove('show');
@@ -95,11 +101,13 @@ G.UI = (() => {
     selected = Math.max(0, buttons.findIndex(b => !(b[2] && b[2].off)));
     $('buttons').innerHTML = buttons.map((b, i) => {
       const x = b[2] || {};
-      return `<button tabindex="-1" class="${i ? '' : 'first'} ${x.cls || ''}" style="${x.style || ''}">${b[0]}</button>`;
+      const tag = x.href ? 'a' : 'button', link = x.href ? `href="${x.href}" target="_blank" rel="noopener"` : '';   // a real link survives more embeds
+      return `<${tag} ${link} tabindex="-1" class="${i ? '' : 'first'} ${x.cls || ''}" style="${x.style || ''}">${b[0]}</${tag}>`;
     }).join('');
     els().forEach((el, i) => {
       el.onmouseenter = () => { if (!(buttons[i][2] || {}).off) { selected = i; highlight(); } };
-      el.onpointerdown = e => { e.preventDefault(); if (e.button) return; selected = i; press(); };
+      if ((buttons[i][2] || {}).href) el.onclick = () => G.Audio.play('ui_select');
+      else el.onpointerdown = e => { e.preventDefault(); if (e.button) return; selected = i; press(); };
     });
     highlight();
     G.Input.take('confirm'); G.Input.take('left'); G.Input.take('right');
@@ -109,6 +117,7 @@ G.UI = (() => {
   function press() {
     const b = buttons[selected];
     if (!isOpen() || !b || (b[2] && b[2].off)) return;
+    if ((b[2] || {}).href) return els()[selected].click();
     G.Audio.init(); G.Audio.play('ui_select'); b[1]();
   }
   function menu() {
@@ -129,7 +138,7 @@ G.UI = (() => {
     r.style.top = (1 - ny) / 2 * innerHeight + 'px';
     r.classList.toggle('lock', lock);
   }
-  const showHud = v => { $('hud').classList.toggle('hidden', !v); if (!v) { santaArrow(null); boss(null); gesture(null); } };
+  const showHud = v => { $('hud').classList.toggle('hidden', !v); if (!v) { santaArrow(null); boss(null); gesture(null); duo(null); } };
   const vignette = v => $('vignette').style.opacity = v;
   const blood = v => $('blood').classList.toggle('show', v);
   const cinema = (on, title = '', sub = '') => {
@@ -163,7 +172,7 @@ G.UI = (() => {
       if (!list[0] || !list[0].isConnected) return;
       const el = document.createElement('div');
       el.className = 'unlock';
-      el.innerHTML = `<h2>NEW COUNTRY UNLOCKED</h2><div class="tile"><div class="art" style="background-image:${unlock.image.replace(/"/g, '&quot;')}"></div><div class="lockIcon">🔒</div></div><h3>${unlock.name}</h3><p>${unlock.blurb}</p><small>click to continue</small>`;
+      el.innerHTML = `<h2>NEW COUNTRY UNLOCKED</h2><div class="tile"><div class="art" style="background-image:${unlock.image.replace(/"/g, '&quot;')}"></div><div class="lockIcon">🔒</div></div><h3>${unlock.name}</h3><small>click to continue</small>`;
       document.body.appendChild(el);
       G.Audio.play('wave_clear');
       later(1100, () => G.Audio.play('star'));
@@ -173,5 +182,5 @@ G.UI = (() => {
     });
   }
 
-  return { award, hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, showHud, vignette, blood, cinema };
+  return { duo, award, hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, showHud, vignette, blood, cinema };
 })();

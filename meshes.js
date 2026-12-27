@@ -30,8 +30,10 @@ G.Assets = (() => {
 
   // characters glow a little so they read clearly in the night
   const actorMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
+  const rim = { value: 1 };                       // soft light along the outline (0 on slow devices)
   actorMat.onBeforeCompile = s => {
-    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.16;');
+    s.uniforms.rim = rim;
+    s.fragmentShader = 'uniform float rim;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * 0.16;\n totalEmissiveRadiance += vec3(0.10, 0.15, 0.26) * rim * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);');
   };
 
   // a scenery model; centred = sits on the ground with its middle at 0,0
@@ -75,5 +77,5 @@ G.Assets = (() => {
     return cache[key];
   }
 
-  return { shape, geo, mesh, frames, doll, actorMat };
+  return { shape, geo, mesh, frames, doll, actorMat, rim };
 })();

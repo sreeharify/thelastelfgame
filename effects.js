@@ -151,10 +151,73 @@ G.FX = (() => {
 
   function clear() {
     while (ragdolls.length) remove(0);
+    clearShots();
     parts.length = tracers.length = blasts.length = 0;
     boomLight.intensity = 0;
     shakeAmt = 0;
   }
 
-  return { ragdoll, burst, puff, tracer, explosion, shake, update, clear, setFloor: f => floorAt = f || (() => 0), get shakeAmt() { return shakeAmt; } };
+  // Things thrown at you, and warning rings on the ground. A fixed pool is reused, so nothing is created mid-fight.
+  const KINDS = { snow: [0xffffff, 0x8fd0ff, 0.34, 2.0], ice: [0x9ff0ff, 0x40c0ff, 0.24, 1.6], fire: [0xffb040, 0xff3010, 0.55, 3.4] };
+  const shots = [], idle = [], rings = [];
+  const ringGeo = new T.RingGeometry(0.88, 1, 36), discGeo = new T.CircleGeometry(1, 36);
+  ringGeo.rotateX(-Math.PI / 2); discGeo.rotateX(-Math.PI / 2);
+  // throw from a point to a point, or at something that moves (`to` is then a function)
+  function throwAt(kind, from, to, time, dmg, arc = 2, hp = 6) {
+    if (shots.length >= 36) return null;
+    const k = KINDS[kind];
+    let o = idle.pop();
+    if (!o) { const m = new T.Group(); m.add(new T.Mesh(geo.sphere, mat(0xffffff))); m.add(glow(0xffffff, 1)); o = { m, pos: new T.Vector3(), from: new T.Vector3(), shot: true }; }
+    const ball = o.m.children[0], halo = o.m.children[1];
+    ball.material = mat(k[0], { emissive: k[1] }); ball.scale.setScalar(k[2]); halo.material.color.setHex(k[1]); halo.scale.setScalar(k[3]);
+    o.from.copy(from); o.pos.copy(from); o.to = to; o.t = 0; o.time = time; o.dmg = dmg; o.arc = arc; o.hp = o.max = hp; o.kind = kind;
+    o.m.position.copy(from); scene.add(o.m); shots.push(o);
+    return o;
+  }
+  function drop(i) { const o = shots.splice(i, 1)[0]; o.hp = 0; scene.remove(o.m); idle.push(o); }
+  function popShot(o) { const i = shots.indexOf(o); if (i < 0) return; puff(o.pos, KINDS[o.kind][1], 2.2, 0.2); burst(o.pos, KINDS[o.kind][0], 6, 6, 0.12); drop(i); }
+  // fly every shot; `land(shot)` is told when one arrives
+  function updateShots(dt, land) {
+    for (let i = shots.length - 1; i >= 0; i--) {
+      const o = shots[i]; if (!o) continue; o.t += dt;
+      const k = Math.min(1, o.t / o.time), goal = typeof o.to === 'function' ? o.to() : o.to;
+      o.pos.lerpVectors(o.from, goal, k).y += Math.sin(k * Math.PI) * o.arc;
+      o.m.position.copy(o.pos);
+      if (Math.random() < dt * 14) puff(o.pos, KINDS[o.kind][1], KINDS[o.kind][2] * 2, 0.18);
+      if (k < 1) continue;
+      drop(i); puff(o.pos, KINDS[o.kind][1], 2.4, 0.18);
+      land(o);
+    }
+  }
+  // a red circle that fills up: get out before it is full
+  function ring(at, radius, delay, done) {
+    let r = rings.find(x => !x.on);
+    if (!r) {
+      if (rings.length >= 10) return;
+      const paint = a => new T.MeshBasicMaterial({ color: 0xff2030, transparent: true, opacity: a, depthWrite: false });
+      r = { edge: new T.Mesh(ringGeo, paint(0.9)), fill: new T.Mesh(discGeo, paint(0.28)) };
+      rings.push(r);
+    }
+    r.on = true; r.t = 0; r.delay = delay; r.radius = radius; r.done = done; r.at = at.clone().setY(floorAt(at.x, at.z) + 0.14);
+    r.edge.position.copy(r.at); r.fill.position.copy(r.at); r.edge.scale.setScalar(radius); r.fill.scale.setScalar(0.01);
+    scene.add(r.edge, r.fill);
+  }
+  // the centre of a warning ring this spot is inside, if any
+  const inRing = p => { const r = rings.find(x => x.on && Math.hypot(p.x - x.at.x, p.z - x.at.z) < x.radius + 0.4); return r ? r.at : null; };
+  function updateRings(dt) {
+    for (const r of rings) {
+      if (!r.on) continue;
+      r.t += dt; r.fill.scale.setScalar(Math.max(0.01, r.radius * Math.min(1, r.t / r.delay)));
+      if (r.t < r.delay) continue;
+      r.on = false; scene.remove(r.edge, r.fill);
+      burst(r.at, 0xff7030, 14, 9, 0.2); puff(r.at, 0xff4020, r.radius * 1.8, 0.2);
+      r.done(r.at, r.radius);
+    }
+  }
+  function clearShots() {
+    while (shots.length) drop(0);
+    for (const r of rings) if (r.on) { r.on = false; scene.remove(r.edge, r.fill); }
+  }
+
+  return { shots, throwAt, popShot, updateShots, ring, inRing, updateRings, clearShots, ragdoll, burst, puff, tracer, explosion, shake, update, clear, setFloor: f => floorAt = f || (() => 0), get shakeAmt() { return shakeAmt; } };
 })();

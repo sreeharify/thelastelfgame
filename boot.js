@@ -66,7 +66,7 @@
   }
 
   const SCRIPTS = ['https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
-    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=11')];
+    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=13')];
 
   // ---- what the loading screen shows ----
   const bar = share => {

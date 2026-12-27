@@ -161,6 +161,7 @@ G.Track = (() => {
     taken = [];
     const porch = at(marks.start + 4, 15).pos;
     taken.push({ x: porch.x, z: porch.z, r: 20 });
+    if (W.lite) return;          // bare graphics level: no houses
     const town = [];
     for (let s = 46; s < marks.city - 120; s += 7) {
       for (const side of [-1, 1]) {

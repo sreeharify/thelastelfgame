@@ -1,10 +1,13 @@
 // All tuning lives here.
 window.G = {};
+G.BUILD = 13;
 G.CONFIG = {
   maxHp: 100,            // shown as 10 hearts (yours and Santa's)
   hitDamage: 0.6,        // damage from one small enemy or bullet
-  hitGap: 0.35,          // you can only be hurt this often (seconds)
-  regen: 2.0,            // hp healed per second
+  hitGap: 0.1,           // you can only be hurt this often (seconds)
+  regen: 1.5,            // hp healed per second...
+  regenDelay: 7,         // ...but only after this long without being hit
+  santaWeak: 1.3,        // Santa takes this much more from every hit
 
   rushSpeed: 13,
   chaseSpeed: 16,
@@ -44,10 +47,10 @@ G.CONFIG = {
 
 // How hard a level is, as multiples of level 1. It compounds every level; the last one is meant to be hopeless.
 G.scale = level => {
-  const k = Math.max(0, level - 1), last = level >= 10 ? 1.7 : 1;
+  const k = Math.max(0, level - 1), last = level >= 10 ? 1.7 : 1, hard = level >= 2 ? 1 : 0;      // no mercy after the first map
   return {
-    hp: Math.pow(1.22, k) * last,                        // enemy health (x10 on level 10)
-    damage: Math.pow(1.32, k) * last,                    // what each hit takes from you
+    hp: Math.pow(1.22, k) * last * (1 + hard * 0.15),     // enemy health
+    damage: Math.pow(1.24, k) * last * (1 + hard * 0.2),  // what each hit takes from you
     count: Math.pow(1.17, k) * (level >= 10 ? 1.5 : 1),  // how many come
     speed: Math.min(1.9, Math.pow(1.065, k)) * (level >= 10 ? 1.15 : 1),
     gap: Math.max(0.16, Math.pow(0.93, k)),              // how soon you can be hurt again
@@ -57,6 +60,12 @@ G.scale = level => {
 
 // Weather that blinds you. `fog` is its thickness: 0.05 hides things past 30 m, 0.24 hides all but the last few metres.
 // on / off are seconds; the later the level, the thicker and longer.
+// Multiplayer has no last wave: each one is a fixed factor harder than the one before.
+G.coopScale = wave => {
+  const k = Math.max(0, wave - 1);
+  return { hp: Math.pow(1.15, k), damage: Math.pow(1.13, k), count: Math.pow(1.17, k), speed: Math.min(1.9, Math.pow(1.045, k)),
+    gap: Math.max(0.18, Math.pow(0.94, k)), regen: Math.pow(0.85, k) };
+};
 G.STORMS = {
   namerica: { name: 'BLIZZARD!',          color: 0xc4d4ec, fog: 0.058, on: 20, off: 9,  wind: 1 },
   easia:    { name: 'PETAL GALE',         color: 0x8a5a7a, fog: 0.042, on: 12, off: 16, wind: 0.7 },

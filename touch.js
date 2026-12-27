@@ -34,7 +34,7 @@ G.Touch = (() => {
   // show only the controls that make sense right now
   let shown = '';
   function update(mode, turret) {
-    const help = !In.state.fallback ? 'CLOSE FIST to throw · open to re-arm' : on ? 'Tap 💣 to throw' : 'Press SPACE to throw';
+    const help = !In.state.fallback ? '✊ throw' : on ? 'Tap 💣' : 'SPACE throw';
     if ($('bombHelp').textContent !== help) $('bombHelp').textContent = help;
     if (!on) return;
     const want = (mode === 'base' ? 'stick ' : '') + (turret && In.state.fallback ? 'bomb ' : '') + (mode === 'base' || turret ? 'pause' : '');

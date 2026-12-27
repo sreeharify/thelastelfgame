@@ -31,6 +31,20 @@ G.Models = (() => {
 
   // one smooth, shiny material for everything built from many rounded parts
   const gloss = new T.MeshStandardMaterial({ vertexColors: true, metalness: 0.35, roughness: 0.42, emissive: 0x141418 });
+  // a fake lacquer coat: edges seen at a slant catch a soft cool light (switched off on slow PCs)
+  const sheen = { value: 1 };
+  gloss.onBeforeCompile = shader => {
+    shader.uniforms.sheen = sheen;
+    shader.fragmentShader = 'uniform float sheen;\n' + shader.fragmentShader.replace('#include <emissivemap_fragment>',
+      '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(0.13, 0.17, 0.26) * sheen * pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.0);');
+  };
+  // soft contact shadow (a cheap stand-in for ambient occlusion): one dark fuzzy patch under a thing
+  const shadeGeo = new T.PlaneGeometry(1, 1); shadeGeo.rotateX(-Math.PI / 2);
+  const shadeMat = new T.MeshBasicMaterial({ map: G.World.glowTex, color: 0x000000, transparent: true, opacity: 0.55, depthWrite: false });
+  function shade(parent, w, d, y = 0.05) {
+    const m = new T.Mesh(shadeGeo, shadeMat); m.scale.set(w, 1, d); m.position.y = y; m.renderOrder = 1; parent.add(m);
+    return m;
+  }
   // squash a finished group into one mesh so it costs a single draw
   function fuse(group, parent) {
     const m = new T.Mesh(merge(group), gloss); m.castShadow = true; if (parent) parent.add(m);
@@ -65,6 +79,7 @@ G.Models = (() => {
     const { group: gun, spin, flash } = handGun(); g.add(gun);
     g.scale.setScalar(1.3);
     g.userData = { limbs, gun, spin, flash, act: null, actT: 0 };
+    shade(g, 1.5, 1.5, 0.04);
     holdGun(g, 0);
     return g;
   }
@@ -192,6 +207,25 @@ G.Models = (() => {
     const g = new T.Group();
     const body = A.mesh('sled', g, 0, 0, 0.2);
     body.scale.set(4.8, 3.2, 4.4); body.rotation.y = Math.PI;
+    // gold runners, a heap of sacks and parcels, two lanterns
+    const deco = new T.Group(), R = 0xc4141f, GD = 0xffc23a, SACK = 0x7a4a24;
+    for (const s of [-1, 1]) {
+      bar(deco, [s * 1.25, 0.12, 1.9], [s * 1.25, 0.12, -1.5], 0.07, GD);
+      bar(deco, [s * 1.25, 0.12, -1.5], [s * 1.25, 0.6, -2.15], 0.065, GD);
+      for (const z of [-1.0, 1.3]) bar(deco, [s * 1.25, 0.12, z], [s * 1.0, 0.72, z], 0.04, DARK);
+      soft(deco, 0.2, 0.28, 0.2, DARK, s * 1.2, 1.72, -1.15, 0.05);
+      bar(deco, [s * 1.2, 1.0, -1.15], [s * 1.2, 1.6, -1.15], 0.03, GD);
+    }
+    for (const [x, y, z, r] of [[-0.35, 1.55, 1.45, 0.55], [0.45, 1.45, 1.7, 0.45], [0.1, 1.95, 1.65, 0.36]]) {
+      add(deco, new T.SphereGeometry(r, 14, 10), SACK, x, y, z);
+      add(deco, new T.TorusGeometry(r * 0.3, 0.045, 6, 12), GD, x, y + r * 0.92, z).rotation.x = Math.PI / 2;
+    }
+    for (const [x, y, z, w, c, rib] of [[0.55, 1.95, 1.2, 0.42, R, GD], [-0.6, 2.0, 1.15, 0.36, 0x1a7a46, R], [0.0, 1.75, 0.95, 0.4, 0x2a5ad0, 0xf4f6fb]]) {
+      soft(deco, w, w, w, c, x, y, z, 0.04);
+      soft(deco, w * 1.04, w * 1.04, w * 0.18, rib, x, y, z, 0.02); soft(deco, w * 0.18, w * 1.04, w * 1.04, rib, x, y, z, 0.02);
+    }
+    fuse(deco, g);
+    for (const s of [-1, 1]) glow(0xffc870, 0.9, g, s * 1.2, 1.72, -1.15);
     // reindeer
     g.userData.deer = [];
     for (const z of [-4.5, -7]) for (const s of [-0.9, 0.9]) {
@@ -207,9 +241,9 @@ G.Models = (() => {
   function autodrive(parent) {
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
     const tex = new T.CanvasTexture(canvas); tex.encoding = T.sRGBEncoding; tex.anisotropy = 4;
-    const unit = new T.Group(); unit.position.set(0.2, 1.8, -0.9); unit.rotation.x = -0.22; parent.add(unit);
+    const unit = new T.Group(); unit.position.set(-0.62, 2.04, -1.3); unit.rotation.set(-0.2, 0.22, 0); parent.add(unit);
     soft(unit, 0.82, 0.54, 0.07, DARK, 0, 0, -0.04, 0.025);
-    soft(unit, 0.08, 0.2, 0.05, BLACK, 0, -0.33, -0.06, 0.015);
+    soft(unit, 0.08, 0.34, 0.05, BLACK, 0, -0.4, -0.06, 0.015);
     const face = new T.Mesh(new T.PlaneGeometry(0.76, 0.475), new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
     unit.add(face);
     let drawn = -1;
@@ -239,8 +273,7 @@ G.Models = (() => {
       tex.needsUpdate = true;
     }
     draw(1);
-    unit.visible = false;
-    return { unit, draw };
+    return { unit, draw, canvas };
   }
 
   // Open-top jeep facing -Z.
@@ -294,6 +327,39 @@ G.Models = (() => {
     soft(body, 1.2, 0.36, 0.04, GREEN, 0, 1.16, 2.01, 0.015);
     soft(body, 2.14, 0.4, 0.44, GREEN, 0, 1.34, -1.04, 0.16);     // dashboard
     soft(body, 2.0, 0.05, 0.3, GOLD, 0, 1.55, -1.08, 0.02);
+    // two front seats with head rests and candy piping
+    const LEATHER = 0x3a2418;
+    for (const s of [-1, 1]) {
+      soft(body, 0.34, 0.2, 0.42, DARK, s * 0.56, 0.97, -0.2, 0.05);
+      soft(body, 0.72, 0.17, 0.6, LEATHER, s * 0.56, 1.14, -0.2, 0.08);
+      soft(body, 0.72, 0.78, 0.17, LEATHER, s * 0.56, 1.56, 0.13, 0.08);
+      soft(body, 0.42, 0.22, 0.15, LEATHER, s * 0.56, 2.05, 0.15, 0.07);
+      for (const x of [-0.31, 0.31]) soft(body, 0.07, 0.7, 0.19, RED, s * 0.56 + x, 1.55, 0.13, 0.03);
+      soft(body, 0.5, 0.06, 0.19, WHITE, s * 0.56, 1.8, 0.13, 0.02);
+    }
+    // the gunner's deck: a raised steel plate with grip bars, a mount for the gun and a hip rail
+    const STEEL = 0x59606c;
+    soft(body, 1.96, 0.14, 1.42, STEEL, 0, 0.93, 1.07, 0.04);
+    for (let i = -2; i <= 2; i++) soft(body, 1.7, 0.035, 0.09, DARK, 0, 1.005, 1.07 + i * 0.25, 0.012);
+    for (const x of [-0.99, 0.99]) soft(body, 0.06, 0.16, 1.42, GOLD, x, 0.94, 1.07, 0.025);
+    soft(body, 0.16, 0.94, 0.16, DARK, 0, 1.42, 1.66, 0.05);      // gun post
+    soft(body, 0.46, 0.08, 0.3, STEEL, 0, 1.9, 1.66, 0.03);
+    soft(body, 0.4, 0.1, 0.36, GOLD, 0, 1.03, 1.66, 0.04);
+    for (const s of [-1, 1]) {
+      bar(body, [s * 0.9, 0.95, 0.55], [s * 0.9, 1.82, 0.55], 0.04, STEEL);
+      bar(body, [s * 0.9, 1.82, 0.55], [s * 0.9, 1.82, 1.7], 0.045, WHITE);
+      bar(body, [s * 0.9, 1.82, 1.7], [s * 0.9, 0.95, 1.7], 0.04, STEEL);
+      soft(body, 0.3, 0.36, 0.5, GREEN, s * 0.78, 1.18, 1.45, 0.06);      // ammo boxes
+      soft(body, 0.31, 0.05, 0.51, GOLD, s * 0.78, 1.38, 1.45, 0.02);
+    }
+    // spare wheel on the tailgate, side mirrors, whip aerial
+    add(body, new T.TorusGeometry(0.34, 0.14, 12, 24), TYRE, 0, 1.2, 2.2);
+    add(body, new T.SphereGeometry(0.16, 14, 10), GOLD, 0, 1.2, 2.2).scale.z = 0.6;
+    for (const s of [-1, 1]) {
+      bar(body, [s * 1.14, 1.55, -0.95], [s * 1.42, 1.82, -0.95], 0.025, DARK);
+      soft(body, 0.1, 0.24, 0.3, RED, s * 1.46, 1.86, -0.95, 0.04);
+    }
+    bar(body, [-1.12, 1.55, 1.75], [-1.18, 2.2, 1.9], 0.012, DARK);
     fuse(body, g);
     // roll bars: candy white with red bands
     const cage = (a, b) => {
@@ -319,6 +385,8 @@ G.Models = (() => {
     add(rim, new T.CylinderGeometry(0.25, 0.25, 0.34, 24), RED).rotation.z = Math.PI / 2;
     for (let i = 0; i < 3; i++) soft(rim, 0.37, 0.07, 0.47, GOLD, 0, 0, 0, 0.03).rotation.x = i * Math.PI / 3;
     add(rim, new T.SphereGeometry(0.11, 16, 10), GOLD).scale.x = 2;
+    for (const x of [-0.19, 0.19]) soft(rim, 0.04, 0.2, 0.13, WHITE, x, 0.4, 0, 0.012);     // white tyre flash
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; soft(rim, 0.3, 0.07, 0.1, DARK, 0, Math.cos(a) * 0.54, Math.sin(a) * 0.54, 0.02).rotation.x = a; }   // tread
     const tyre = merge(rim);
     for (const s of [-1, 1]) for (const z of [-1.7, 1.45]) {
       const wheel = new T.Group(); wheel.position.set(s * 1.25, 0.56, z); g.add(wheel);
@@ -328,12 +396,16 @@ G.Models = (() => {
       mesh('cyl', 0x9aa4b5, 0.3, 0.5, 0.3, -s * 0.1, 0, 0, flame, metal).rotation.z = Math.PI / 2;
       mesh('cone', 0xffa022, 0.34, 1.5, 0.34, -s * 0.1 + s * 1.0, 0, 0, flame, { emissive: 0xff7a10, emissiveIntensity: 2 }).rotation.z = -s * Math.PI / 2;
       glow(0xff9a30, 2.6, flame, s * 0.9, 0, 0);
-      wheels.push({ wheel, flame, s });
+      wheels.push({ wheel, flame, s, tyre: m });
     }
     for (const s of [-1, 1]) {
       mesh('sphere', 0xfff3c4, 0.14, 0.14, 0.08, s * 0.78, 1.16, -2.92, g, { emissive: 0xfff0b0, emissiveIntensity: 2 });
       glow(0xfff0b0, 0.55, g, s * 0.78, 1.16, -3.02);
     }
+    const beams = g.userData.beams = [];
+    const beamMat = new T.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.055, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+    const cone = new T.CylinderGeometry(0.13, 1.25, 7, 14, 1, true); cone.rotateX(Math.PI / 2); cone.translate(0, 0, -3.5);
+    for (const s of [-1, 1]) { const b = new T.Mesh(cone, beamMat); b.position.set(s * 0.78, 1.12, -2.98); b.rotation.x = -0.05; g.add(b); beams.push(b); }
     for (let i = 0; i < 3; i++) {
       const c = mesh('cyl', 0x071018, 0.11, 0.03, 0.11, -0.72 + i * 0.27, 1.53, -0.82, g, { emissive: 0x1a6f8f }); c.rotation.x = 1.2;
     }
@@ -344,6 +416,8 @@ G.Models = (() => {
     mesh('box', dark, 0.62, 0.05, 0.04, 0, 0, 0, spin);
     g.userData.wheel = spin;
     g.userData.screen = autodrive(g);
+    g.userData.sheen = sheen;
+    g.userData.shade = shade(g, 4.6, 7.2, 0.06); g.userData.shadeMat = shadeMat;
     // holiday decorations
     A.mesh('nutcracker', g, 0.82, 1.52, -1.08, 0.38);
     A.mesh('wreath', g, 0, 0.78, -2.86, 0.95).rotation.y = Math.PI;
@@ -489,6 +563,23 @@ G.Models = (() => {
       mesh('cyl', 0x2a2f38, 0.18, 0.6, 0.18, 0, 1.9, 0.35, g);
       mesh('box', 0x39414f, 0.35, 0.3, 0.6, 0, 2.3, 0.4, g);
       mesh('cyl', 0x16181d, 0.08, 1.3, 0.08, 0, 2.3, 1.2, g).rotation.x = Math.PI / 2;
+      // hubs, mudguards, spiked bumper, horned skull, headlamps, exhausts, patched armour, flag
+      for (const s of [-1, 1]) {
+        for (const z of [-1.2, 1.2]) {
+          mesh('cyl', 0x8c94a6, 0.22, 0.5, 0.22, s * 1.31, 0.55, z, g).rotation.z = Math.PI / 2;
+          mesh('box', 0x2a1540, 0.55, 0.12, 1.3, s * 1.3, 1.18, z, g);
+        }
+        mesh('sphere', 0xffe27a, 0.14, 0.14, 0.08, s * 0.75, 1.42, 1.83, g);
+        mesh('cyl', 0x5c636f, 0.11, 1.1, 0.11, s * 0.95, 1.55, -1.75, g);
+        mesh('box', 0x6a3a8c, 0.08, 0.34, 1.6, s * 1.22, 1.22, 0, g);
+        for (let i = -1; i <= 1; i++) mesh('sphere', 0x8c94a6, 0.05, 0.05, 0.05, s * 1.28, 1.22, i * 0.6, g);
+        mesh('cone', 0xe8dcc0, 0.11, 0.5, 0.11, s * 0.36, 1.62, 2.02, g).rotation.z = -s * 0.8;
+        mesh('sphere', 0xff2a18, 0.05, 0.05, 0.04, s * 0.1, 1.38, 2.2, g);
+      }
+      mesh('sphere', 0xe8dcc0, 0.26, 0.24, 0.18, 0, 1.35, 2.04, g);
+      for (let i = -2; i <= 2; i++) mesh('cone', 0x8c94a6, 0.08, 0.3, 0.08, i * 0.42, 0.72, 2.2, g).rotation.x = Math.PI / 2;
+      mesh('box', 0x16181d, 0.06, 1.5, 0.06, -0.9, 2.9, -1.4, g);
+      mesh('box', 0xb01830, 0.04, 0.46, 0.7, -0.9, 3.35, -1.05, g);
     }).geometry;
     const g = new T.Group(); g.add(new T.Mesh(raiderGeo, mergedMat));
     for (const s of [-1, 1]) glow(0xff3020, 1.2, g, s * 0.75, 1.15, 2.0);
@@ -501,6 +592,13 @@ G.Models = (() => {
       mesh('sphere', 0x6a7490, 2.4, 0.55, 2.4, 0, 0, 0, g);
       mesh('sphere', 0x3a4058, 1.5, 0.45, 1.5, 0, -0.35, 0, g);
       mesh('sphere', 0x9ae8ff, 1.0, 0.85, 1.0, 0, 0.4, 0, g);
+      mesh('cyl', 0x9aa4c4, 2.2, 0.1, 2.2, 0, 0.14, 0, g);
+      mesh('cyl', 0x22263a, 2.42, 0.08, 2.42, 0, -0.04, 0, g);
+      mesh('cyl', 0x3a4058, 1.06, 0.18, 1.06, 0, 0.52, 0, g);
+      mesh('cyl', 0x22263a, 0.05, 0.7, 0.05, 0, 1.45, 0, g);
+      mesh('sphere', 0xff4466, 0.11, 0.11, 0.11, 0, 1.82, 0, g);
+      for (let i = 0; i < 8; i++) { const a = i * 0.785; mesh('sphere', 0xffe27a, 0.13, 0.11, 0.13, Math.cos(a) * 1.55, 0.42, Math.sin(a) * 1.55, g); }
+      for (let i = 0; i < 3; i++) { const a = i * 2.094; mesh('cyl', 0x22263a, 0.14, 0.6, 0.14, Math.cos(a) * 1.1, -0.72, Math.sin(a) * 1.1, g); mesh('sphere', 0x9ae8ff, 0.2, 0.14, 0.2, Math.cos(a) * 1.1, -1.02, Math.sin(a) * 1.1, g); }
       for (let i = 0; i < 10; i++) mesh('sphere', i % 2 ? 0xff4466 : 0x55ff99, 0.2, 0.2, 0.2, Math.cos(i * 0.628) * 2.2, 0, Math.sin(i * 0.628) * 2.2, g);
     }).geometry;
     const g = new T.Group(); g.add(new T.Mesh(saucerGeo, mergedMat));
@@ -516,6 +614,12 @@ G.Models = (() => {
     for (const x of [-0.8, 0.1, 0.95]) { const c = A.mesh('cane', g, x, 0.6, 0.5, 3.2); c.rotation.set(0.45, 0, -x * 0.3); }
     A.mesh('giftA', g, -0.45, 0.85, -0.25, 1.7).rotation.y = 0.4;
     A.mesh('giftB', g, 0.6, 0.8, -0.3, 1.5);
+    // sandbags, sharpened stakes and a warning board
+    for (let i = -3; i <= 3; i++) mesh('sphere', i % 2 ? 0x9a7a4a : 0x86683c, 0.27, 0.17, 0.22, i * 0.42, 0.16, 0.66, g);
+    for (let i = -2; i <= 2; i++) mesh('sphere', 0x92723f, 0.26, 0.16, 0.21, i * 0.42 + 0.02, 0.42, 0.64, g);
+    for (const x of [-1.25, -0.5, 0.45, 1.25]) { const q = mesh('cone', 0x5a3a20, 0.11, 1.0, 0.11, x, 0.8, 0.72, g); q.rotation.x = 0.9; }
+    mesh('box', 0xffc23a, 1.1, 0.34, 0.07, 0.1, 1.3, 0.2, g);
+    for (let i = -2; i <= 2; i++) mesh('box', 0x17151a, 0.09, 0.36, 0.09, 0.1 + i * 0.23, 1.3, 0.21, g).rotation.z = 0.6;
     const out = new T.Mesh(merge(g), mergedMat); out.castShadow = true;
     return out;
   }

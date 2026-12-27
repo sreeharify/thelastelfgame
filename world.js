@@ -7,26 +7,21 @@ G.World = (() => {
 
   // Full quality, unless the game really cannot keep 20 frames a second.
   const phone = document.body.classList.contains('mobile');
-  // safe mode: switched on by itself after a phone showed a black picture or dropped the graphics
-  let safe = false;
-  try { safe = localStorage.getItem('sb_safe') === '1'; } catch (e) { /* storage blocked */ }
-  const goSafe = () => { try { localStorage.setItem('sb_safe', '1'); } catch (e) { /* storage blocked */ } };
+  // Graphics level, stored per device. 0 = full. Every time a phone drops the picture it goes one down.
+  //   1 = fewer pixels          2 = bare: few pixels, plain sky, no mountains, no roadside houses
+  let safe = 0;
+  try { safe = Math.min(2, +localStorage.getItem('sb_safe') || 0); } catch (e) { /* storage blocked */ }
   const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: !phone, powerPreference: 'high-performance' });
   // phones draw at 1080p (their short side), computers at up to 1.25x
-  const sharpest = !phone ? Math.min(devicePixelRatio, 1.25)
-    : safe ? Math.min(devicePixelRatio, 1.25)
+  const ratioFor = level => !phone ? Math.min(devicePixelRatio, 1.25)
+    : level === 2 ? Math.min(devicePixelRatio, 0.9)
+    : level === 1 ? Math.min(devicePixelRatio, 1.25)
     : Math.min(devicePixelRatio, Math.max(1, 1080 / Math.max(320, Math.min(innerWidth, innerHeight))));
+  let sharpest = ratioFor(safe);
   let low = 0, frames = 0, since = 0;
   renderer.setPixelRatio(sharpest);
   renderer.setSize(innerWidth, innerHeight);
-  renderer.shadowMap.enabled = !safe;
-  let lost = 0;
-  renderer.domElement.addEventListener('webglcontextlost', e => {
-    e.preventDefault();                                   // ask the browser to give it back
-    if (phone) goSafe();
-    lost = setTimeout(() => location.reload(), 4000);      // progress is saved, so starting over is safe
-  });
-  renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(lost));
+  renderer.shadowMap.enabled = !phone;                    // shadows cost phones a second pass over everything
   renderer.shadowMap.type = T.PCFShadowMap;
   renderer.outputEncoding = T.sRGBEncoding;
   renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -47,8 +42,64 @@ G.World = (() => {
     G.UI.toast('Smoother graphics turned on');
   }
 
-  // Phones only. Straight after a frame is drawn, look at a few dots of it. Nothing in this game is pure black,
-  // so if they all are, the picture has failed: repair what can be repaired, then restart in safe mode.
+  // ---------- phones: notice a dead picture, recover, and say what happened ----------
+  let gpu = '?';
+  try {
+    const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+    gpu = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  } catch (e) { /* not told */ }
+  let lastError = '', lastCode = '', losses = 0;
+  addEventListener('error', e => { lastError = (e.message || 'error') + ' @ ' + String(e.filename || '').split('/').pop() + ':' + e.lineno; });
+  addEventListener('unhandledrejection', e => { lastError = 'promise: ' + String(e.reason && e.reason.message || e.reason); });
+  function report() {
+    const c = renderer.domElement;
+    const overlays = ['black', 'story', 'title'].filter(id => {
+      const el = document.getElementById(id), st = el && getComputedStyle(el);
+      return st && st.display !== 'none' && st.visibility !== 'hidden' && +st.opacity > 0.5;
+    });
+    return `build ${G.BUILD} · graphics level ${safe} · ${lastCode || 'picture ok'} · resets ${losses}\n` +
+      `${gpu}\nscreen ${innerWidth}x${innerHeight} @${devicePixelRatio} · drawing ${c.width}x${c.height}\n` +
+      `covering: ${overlays.join(', ') || 'nothing'} · error: ${lastError || 'none'}`;
+  }
+  function note(title) {
+    let el = document.getElementById('blackNote');
+    if (!el) { el = document.createElement('div'); el.id = 'blackNote'; document.body.appendChild(el); }
+    el.innerHTML = '<b></b><pre></pre><button data-a="close">CLOSE</button> <button data-a="light">LIGHTER GRAPHICS</button> <button data-a="full">FULL GRAPHICS</button>';
+    el.querySelector('b').textContent = title + ' — screenshot this for the developer';
+    el.querySelector('pre').textContent = report();
+    for (const btn of el.querySelectorAll('button')) btn.onpointerdown = e => {
+      e.preventDefault(); e.stopPropagation();
+      const a = btn.dataset.a;
+      el.remove();
+      if (a === 'close') return;
+      try { localStorage.setItem('sb_safe', a === 'full' ? 0 : Math.min(2, safe + 1)); } catch (err) { /* storage blocked */ }
+      location.reload();
+    };
+  }
+  // the parts of the scene that are switched off one level at a time
+  const plain = [];
+  function applyLevel() {
+    sharpest = ratioFor(safe);
+    renderer.setPixelRatio(sharpest); renderer.setSize(innerWidth, innerHeight);
+    renderer.shadowMap.enabled = !phone;
+    W.lite = safe >= 2;
+    for (const fn of plain) fn(safe);
+  }
+  function stepDown() {
+    safe = Math.min(2, safe + 1);
+    try { localStorage.setItem('sb_safe', safe); } catch (e) { /* storage blocked */ }
+  }
+  let lost = 0;
+  renderer.domElement.addEventListener('webglcontextlost', e => {
+    e.preventDefault();                                   // ask the browser to give it back
+    losses++; lastCode = 'BLACK-LOST';
+    if (phone) stepDown();
+    note('The phone reset the graphics');
+    lost = setTimeout(() => location.reload(), 8000);     // never came back: progress is saved, start over
+  });
+  // it came back: carry on where you were, drawing less
+  renderer.domElement.addEventListener('webglcontextrestored', () => { clearTimeout(lost); applyLevel(); });
+
   let watch = 0, dark = 0;
   const dot = new Uint8Array(4);
   function check(seconds) {
@@ -60,20 +111,14 @@ G.World = (() => {
       gl.readPixels(Math.floor(w * x), Math.floor(h * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
       light = Math.max(light, dot[0], dot[1], dot[2]);
     }
-    if (light > 1) { dark = 0; return; }
-    dark++;
+    if (light > 3) { dark = 0; return; }
+    if (++dark !== 3) return;
     const broken = !camera.position.toArray().every(Number.isFinite) || !Number.isFinite(camera.aspect);
-    const code = 'BLACK-' + (gl.isContextLost() ? 'LOST' : broken ? 'CAM' : !w || !h ? 'SIZE' : 'GL' + gl.getError()) + ' ' + w + 'x' + h;
-    if (dark === 2) {
-      console.warn(code);
-      if (!camera.position.toArray().every(Number.isFinite)) camera.position.set(0, 20, 30);
-      resize();
-    } else if (dark === 4) {
-      if (!safe) { goSafe(); location.reload(); return; }
-      let note = document.getElementById('blackNote');
-      if (!note) { note = document.createElement('div'); note.id = 'blackNote'; note.onclick = () => location.reload(); document.body.appendChild(note); }
-      note.textContent = 'The picture stopped (' + code + '). Tap to restart, and send this code to the developer.';
-    }
+    lastCode = 'BLACK-' + (gl.isContextLost() ? 'LOST' : broken ? 'CAM' : !w || !h ? 'SIZE' : 'GL' + gl.getError());
+    console.warn(lastCode);
+    if (broken) camera.position.set(0, 20, 30);
+    stepDown(); applyLevel(); resize();
+    note('The picture went black');
   }
 
   const scene = new T.Scene();
@@ -154,7 +199,7 @@ G.World = (() => {
           float fk=float(k);
           float wave=n(a*2.2+vec2(time*.04+fk*7.,fk))*.28;
           float base=.10+fk*.09+wave;
-          float band=smoothstep(base-.015,base+.02,d.y)*smoothstep(base+.30,base+.02,d.y);
+          float band=smoothstep(base-.015,base+.02,d.y)*(1.-smoothstep(base+.02,base+.30,d.y));
           float rays=.35+.65*n(a*38.+vec2(time*.5+fk,0.));
           vec3 tint=mix(vec3(.05,.95,.55), vec3(.45,.2,.95), smoothstep(base,base+.24,d.y));
           col+=tint*band*rays*n(a*3.+vec2(-time*.06,fk*3.))*.85*aurora;
@@ -192,6 +237,12 @@ G.World = (() => {
   }
   mountainRing(520, 18, 110, 220);
   mountainRing(360, 22, 45, 100);
+  const flatSky = new T.MeshBasicMaterial({ side: T.BackSide, depthWrite: false, fog: false });
+  plain.push(level => {
+    dome.material = level >= 2 ? flatSky : skyMat;
+    flatSky.color.copy(skyMat.uniforms.low.value);
+    for (const m of sky.children) if (m !== dome) m.visible = level < 2;
+  });
 
   // ---------- ground ----------
   function snowTexture() {
@@ -228,7 +279,7 @@ G.World = (() => {
     skyMat.uniforms.murk.value = amount;
     skyMat.uniforms.haze.value.set(color);
     scene.fog.color.copy(clearFog).lerp(skyMat.uniforms.haze.value, amount);
-    for (const m of sky.children) if (m !== dome) m.visible = amount < 0.35;
+    for (const m of sky.children) if (m !== dome) m.visible = amount < 0.35 && safe < 2;
   }
   function setTheme(name) {
     theme = G.THEMES[name]; wind = theme.wind;
@@ -272,6 +323,7 @@ G.World = (() => {
     hemi.intensity = 0.68 + sun * 0.32; moon.intensity = 0.8 + sun * 0.55;
     renderer.toneMappingExposure = 1.15 - sun * 0.25;
     skyMat.uniforms.aurora.value = theme.aurora * (1 - sun);
+    flatSky.color.copy(skyMat.uniforms.low.value);
     for (const m of peakMats) m.color.setScalar(1 + sun * 0.7);
   }
   const setHour = h => { hour = h; lit = -9; daylight(0); };
@@ -372,7 +424,11 @@ G.World = (() => {
       g.applyMatrix4(o.matrixWorld);
       const p = g.attributes.position.array, n = g.attributes.normal.array, c = o.material.color;
       const vc = o.material.vertexColors && g.attributes.color ? g.attributes.color.array : null;
-      for (let i = 0; i < p.length; i += 3) { pos.push(p[i], p[i + 1], p[i + 2]); nor.push(n[i], n[i + 1], n[i + 2]); if (vc) col.push(vc[i], vc[i + 1], vc[i + 2]); else col.push(c.r, c.g, c.b); }
+      for (let i = 0; i < p.length; i += 3) {
+        pos.push(p[i], p[i + 1], p[i + 2]); nor.push(n[i], n[i + 1], n[i + 2]);
+        const ao = 1 - 0.3 * Math.max(0, -n[i + 1]);      // baked shade on undersides: costs nothing while playing
+        if (vc) col.push(vc[i] * ao, vc[i + 1] * ao, vc[i + 2] * ao); else col.push(c.r * ao, c.g * ao, c.b * ao);
+      }
       g.dispose();
     });
     const out = new T.BufferGeometry();
@@ -401,7 +457,8 @@ G.World = (() => {
     flakeGeo.attributes.position.needsUpdate = true;
   }
 
-  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, setMurk, adapt, check });
+  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, setMurk, adapt, check, report, note, lite: safe >= 2 });
+  if (safe >= 2) applyLevel();
   Object.defineProperty(W, 'theme', { get: () => theme, configurable: true });   // changes with the map
   return W;
 })();
