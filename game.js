@@ -344,7 +344,7 @@ G.Game = (() => {
   function pickRegion(r) { g.region = r.id; g.level = G.REGIONS.indexOf(r) + 1; }
 
   // how much road lies between you and the city
-  const chaseFrom = () => Math.max(Track.marks.start + 90, Track.marks.city - (quick() ? 420 : 620));
+  const chaseFrom = () => Math.max(Track.marks.park + 160, Track.marks.city - 1700);      // plenty of road, so the jeep keeps rolling through every wave
 
   function afterBase() {
     write('score', Math.floor(g.score));

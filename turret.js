@@ -46,7 +46,7 @@ G.Turret = (() => {
   // the sledge leads by a few metres, then carries on through the gate and parks inside the city
   function sledAt(d) {
     const u = Math.max(0, Math.min(1, (d - (Track.marks.city - 90)) / 90));
-    return d + 9 + 21 * u * u * (3 - 2 * u);
+    return Math.min(d + 9 + 21 * u * u * (3 - 2 * u), Track.marks.city + 30);      // never out the far side
   }
   function drawVehicles(t) {
     const here = frame(), flying = mode === 'fly' || alt > 0.5;
@@ -157,6 +157,8 @@ G.Turret = (() => {
   // ---------- waves ----------
   function beginStep() {
     step = steps[index]; stepT = 0; spawnT = 0;
+    // too close to the city for another barricade: that wave comes from behind instead
+    if (step && mode === 'chase' && step.type === 'front' && s + 46 > Track.marks.city - 95) step = steps[index] = { type: 'rear', n: 3 };
     if (!step) return;
     step.left = step.n || 0;
     if (step.type === 'lesson') { lessonAt = -1; nextLesson(); return; }
@@ -334,6 +336,8 @@ G.Turret = (() => {
     if (e.swing > 0.62 && !e.struck) { e.struck = true; strike(); }
     if (e.swing >= 1) { e.swing = e.atk = 0; e.cool = rand(1.6, 2.8); }
   }
+  // a barricade, a raider jeep or (with Santa along) any elf on the road keeps you where you are
+  const roadHeld = () => blocks.length > 0 || (!tut && (jeeps.length > 0 || (mode === 'chase' && enemies.length > 0)));
   function endStep() {
     for (const b of blocks) scene.remove(b.m); blocks.length = 0;
     const was = step.type;
@@ -1011,7 +1015,7 @@ G.Turret = (() => {
       want = s < cap ? cruise : Math.max(0, Math.min(cruise, (cap + 30 - s) * 0.4));    // full speed until the wave is cleared
       if (type === 'front') {
         const stop = barS - 20;
-        want = blocks.length ? Math.max(0, Math.min(cruise, (stop - s) * 1.1)) : cruise;
+        want = roadHeld() ? Math.max(0, Math.min(cruise, (stop - s) * 1.1)) : cruise;      // nobody drives on until the road is empty
         if (tut) updateTutorial(dt);
         if (!tut && !blocks.length && !jeeps.length && !enemies.length && s > barS + 9) endStep();
       } else if (type === 'rear') {
@@ -1053,7 +1057,7 @@ G.Turret = (() => {
     }
 
     speed += (want - speed) * Math.min(1, dt * 2.5);
-    if (mode === 'rush' || mode === 'chase') s = Math.min(s + speed * dt, k.length - 4);
+    if (mode === 'rush' || mode === 'chase') s = Math.min(s + speed * dt, mode === 'chase' ? k.city - 60 : k.length - 4);
     if (mode === 'fly') {
       // fly on; only the finished waves let you get closer to home
       const cap = index >= steps.length ? 1 : (index + 0.92) / steps.length;
@@ -1062,7 +1066,7 @@ G.Turret = (() => {
       if (index >= steps.length && !enemies.length && !ufos.length && (fp >= 0.999 || (clearT += dt) > 3)) done = true;
     }
 
-    const lift = mode === 'chase' && type === 'front' && blocks.length ? 11 : 0;
+    const lift = mode === 'chase' && type === 'front' && roadHeld() ? 11 : 0;
     sledLift += (lift - sledLift) * Math.min(1, dt * 2);
     const frozen = type === 'lesson' && step;
     for (const e of enemies) if (e.type === 'grimdall' && e.hp < e.max * 0.5 && Math.random() < dt * (e.hp < e.max * 0.25 ? 9 : 4))
@@ -1078,7 +1082,7 @@ G.Turret = (() => {
 
     // swing between front and back like a turning body: eases in and out
     phiV += ((phiGoal - phi) * 11 - phiV * 6.6) * Math.min(dt, 0.05); phi += phiV * Math.min(dt, 0.05);
-    lookAtBar += ((type === 'front' && blocks.length ? 1 : 0) - lookAtBar) * Math.min(1, dt * 2.5);
+    lookAtBar += ((type === 'front' && roadHeld() ? 1 : 0) - lookAtBar) * Math.min(1, dt * 2.5);
     if (!frozen) updateEnemies(dt);
     if (g.mode !== mode) return;                            // the gate was breached
     if (!frozen) { updateFeature(dt); updateJeeps(dt); }
