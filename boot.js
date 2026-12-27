@@ -66,7 +66,7 @@
   }
 
   const SCRIPTS = ['https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
-    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=13')];
+    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=18')];
 
   // ---- what the loading screen shows ----
   const bar = share => {
@@ -82,7 +82,23 @@
     li.querySelector('span').textContent = label;
     if (note !== undefined) li.querySelector('em').textContent = note;
   }
+  // start the page again by itself, but not for ever
+  function reloadOnce() {
+    let n = 0;
+    try { n = +sessionStorage.getItem('sb_reloads') || 0; sessionStorage.setItem('sb_reloads', n + 1); } catch (e) { return false; }
+    if (n >= 3) return false;
+    location.reload();
+    return true;
+  }
+  let seen = '', since = Date.now();
+  const stuck = setInterval(() => {
+    if (!$('loader') || $('loader').classList.contains('ready')) return clearInterval(stuck);
+    const now = $('loadPct').textContent + $('loadSteps').textContent;
+    if (now !== seen) { seen = now; since = Date.now(); }
+    else if (Date.now() - since > 45000 && !document.hidden) { clearInterval(stuck); reloadOnce(); }
+  }, 2000);
   function fail(text) {
+    if (reloadOnce()) return;
     $('loader').classList.add('failed');
     document.querySelectorAll('#loadSteps li.busy').forEach(li => li.className = 'bad');
     $('loadText').textContent = text;
@@ -178,6 +194,7 @@
     show(1, '✓ All loaded. No issues found.');
     $('loader').classList.add('ready');
     await new Promise(ok => setTimeout(ok, 1200));
+    try { sessionStorage.removeItem('sb_reloads'); } catch (e) { /* storage blocked */ }
     window.G.Game.start();
     $('loader').classList.add('gone');
     setTimeout(() => $('loader').remove(), 700);

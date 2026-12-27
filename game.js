@@ -21,7 +21,7 @@ G.Game = (() => {
   const hard = () => g.coop ? G.Base.scale : G.scale(g.level);
   const diff = () => hard().speed;
   const quick = () => !cleared().length;                // the first delivery is a short tour of everything
-  const bossHp = () => quick() ? 520 : Math.round(590 * hard().hp * (hard().hp > 1 ? 1.9 : 1));
+  const bossHp = () => quick() ? 520 : Math.round(590 * (g.level >= 10 ? hard().hp * 1.9 : Math.min(3.6, hard().hp) * (g.level >= 2 ? 1.6 : 1)));
   const bombCap = () => C.bombCap;
   const isTurret = m => m === 'rush' || m === 'chase' || m === 'city' || m === 'fly';
   const playing = m => isTurret(m) || m === 'base';
@@ -30,6 +30,7 @@ G.Game = (() => {
   const want = { pos: V(), look: V(), roll: 0, fov: 72 };
   const from = { pos: V(), quat: new T.Quaternion(), fov: 72 };
   const dummy = new T.PerspectiveCamera();
+  const eFrom = new T.Euler(0, 0, 0, 'YXZ'), eTo = new T.Euler(0, 0, 0, 'YXZ');
   const ahead = V(), aim = { pos: V(), quat: new T.Quaternion(), set: false, unseen: true }, blackout = document.getElementById('black');
   let blend = 1, blendTime = 1, lift = 0, view = 'menu', swap = null, dead = null;
   function flyTo(seconds, height = 0) {
@@ -44,6 +45,12 @@ G.Game = (() => {
       want.pos.copy(swap.at).y += 40; want.look.copy(want.pos).add(V(0, 100, -55)); want.roll = 0; want.fov = 60;
     } else if (view === 'turret') G.Turret.pose(want, dt);
     else if (view === 'base') G.Base.pose(want, dt);
+    const fine = v => Number.isFinite(v.x + v.y + v.z);
+    if (!fine(want.pos) || !fine(want.look) || !Number.isFinite(want.roll + want.fov)) return;       // keep the last good picture
+    if (!fine(camera.position) || !fine(from.pos) || !Number.isFinite(from.fov + blend + camera.fov + camera.quaternion.x + camera.quaternion.w)) {
+      blend = 1; from.pos.copy(want.pos); from.quat.identity(); from.fov = want.fov; camera.position.copy(want.pos); camera.fov = want.fov; camera.updateProjectionMatrix(); aim.set = false;
+    }
+    if (!Number.isFinite(camera.aspect)) { camera.aspect = (innerWidth || 16) / (innerHeight || 9); camera.updateProjectionMatrix(); }
     dummy.position.copy(want.pos); dummy.lookAt(want.look); dummy.rotateZ(want.roll);
     // if the shot changes suddenly, glide there instead of snapping
     const far = dummy.position.distanceTo(aim.pos), swing = dummy.quaternion.angleTo(aim.quat);
@@ -63,19 +70,21 @@ G.Game = (() => {
     blend = Math.min(1, blend + dt / blendTime);
     const k = blend * blend * (3 - 2 * blend);
     camera.position.lerpVectors(from.pos, dummy.position, k).y += Math.sin(k * Math.PI) * lift;
-    camera.quaternion.slerpQuaternions(from.quat, dummy.quaternion, k);
+    if (k >= 1) camera.quaternion.copy(dummy.quaternion);
+    else {                                   // turn left-right and up-down separately, so the horizon never rolls over
+      eFrom.setFromQuaternion(from.quat); eTo.setFromQuaternion(dummy.quaternion);
+      const mix = (a, b) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+      camera.rotation.set(mix(eFrom.x, eTo.x), mix(eFrom.y, eTo.y), mix(eFrom.z, eTo.z), 'YXZ');
+    }
     const fov = from.fov + (want.fov - from.fov) * k;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
-    G.Turret.gun.visible = view === 'turret' && blend > 0.75;
+    G.Turret.gun.visible = view === 'turret' && blend >= 1 && isTurret(g.mode);
+    // your own body goes as the camera arrives inside it, so there is never a second you standing elsewhere
     const jeep = G.Turret.car.userData;
     if (view === 'turret' && jeep.wasOut) {
-      jeep.driver.visible = blend < 0.6;
-      if (blend >= 0.6) jeep.wasOut = false;
+      jeep.driver.visible = camera.position.distanceTo(G.Turret.car.localToWorld(V(0, 2.7, 0.1))) > 3.6;
+      if (!jeep.driver.visible || blend >= 1) jeep.wasOut = jeep.driver.visible = false;
     }
-    // the ELF-DRIVE screen stays in the corner while you are on the gun
-    const nav = jeep.screen.canvas, show = view === 'turret' && isTurret(g.mode) && !g.paused;
-    if (!nav.parentNode) { nav.id = 'nav'; document.body.appendChild(nav); }
-    if (nav.shown !== show) { nav.shown = show; nav.style.display = show ? 'block' : 'none'; }
   }
 
   // blinding weather: it rolls in while you fight, stays a while, clears, and comes back
@@ -90,7 +99,8 @@ G.Game = (() => {
     murk = Math.max(0, Math.min(1, murk + (stormOn ? dt / 2.5 : -dt / 1.5)));
     const clear = view === 'base' ? 0.0048 : view === 'menu' ? 0.006 : 0.0095;
     // the top-down camera sits far away, so the same weather has to be thinner there
-    const thick = !w || view === 'menu' ? clear : view === 'base' ? Math.min(0.05, w.fog * 0.34) : w.fog;
+    // faint but never invisible, except on the very last map
+    const thick = !w || view === 'menu' ? clear : view === 'base' ? Math.min(0.05, w.fog * 0.34) : g.level >= 10 ? w.fog : Math.min(0.052, w.fog);
     scene.fog.density = clear + (thick - clear) * murk;
     W.setMurk(w && view !== 'menu' ? murk : 0, w ? w.color : 0, w ? w.wind : 0);
     Swarm.sight(murk > 0.1 ? 1.5 / scene.fog.density : 1e9);
@@ -154,7 +164,23 @@ G.Game = (() => {
     }
     if (popT <= 0) { popT = 0.35; const [x, y] = screenPos(at); UI.popup('+' + popSum, x, y - 30); popSum = 0; }
     if (isTurret(g.mode)) chargeBomb(1 / C.killsPerBomb);
+    reward(0.3);
     if (g.combo % 50 === 0) UI.banner(['JOLLY GOOD!', 'SLEIGH-ER!', 'UNSTOPPABLE!'][(g.combo / 50 - 1) % 3], g.combo + ' combo', 900);
+  }
+
+  // keeping busy keeps you alive: every hit you score on them gives a little health back
+  let healShown = 0, busyAt = 0;
+  const lastAim = { x: 0, y: 0, p: V() };
+  // busy = you are moving: your aim in the jeep, your elf on the ground
+  function watchBusy() {
+    const s = In.state, p = G.Base.hero.position;
+    if (Math.hypot(s.x - lastAim.x, s.y - lastAim.y) > 0.07) { busyAt = g.t; lastAim.x = s.x; lastAim.y = s.y; }
+    if (g.mode === 'base' && p.distanceTo(lastAim.p) > 0.6) { busyAt = g.t; lastAim.p.copy(p); }
+  }
+  function reward(n, pos) {
+    if (g.level >= 10 || !playing(g.mode) || g.t - busyAt > 3) return;      // only for someone actually playing
+    g.player = Math.min(C.maxHp, g.player + n * 0.45); g.santa = Math.min(C.maxHp, g.santa + n * 0.45);      // a little back for good play
+    if (pos && g.t - healShown > 0.5) { healShown = g.t; const [x, y] = screenPos(pos); UI.popup('+HP', x, y, '#7dff9a'); }
   }
 
   // Grimdall turns up every second or third wave
@@ -169,7 +195,7 @@ G.Game = (() => {
     if ((share != null) === bossHere) return;
     bossHere = share != null;
     Snd.music(bossHere ? 'boss' : track);
-    if (bossHere) { UI.banner('GRIMDALL', 'The demon lord is here. Bomb him!', 3200); Snd.play('boss_roar'); FX.shake(0.9); g.vig = 0.6; }
+    if (bossHere) { UI.banner('GRIMDALL', 'The demon lord is here', 2600); Snd.play('boss_roar'); FX.shake(0.9); g.vig = 0.6; }
   }
   const stageTrack = name => { track = name; bossHere = false; Snd.music(name); };
 
@@ -180,7 +206,7 @@ G.Game = (() => {
     if (who === 'player') { if (g.inv > 0) return; g.inv = C.hitGap * hard().gap; g.player -= amount; g.vig = Math.max(g.vig, 0.45); }
     else { if (g.sinv > 0) return; g.sinv = C.hitGap * hard().gap; g.santa -= amount; g.vig = Math.max(g.vig, 0.3); }
     Snd.play('hurt');
-    FX.shake(0.07);
+    FX.shake(Math.min(0.32, 0.08 + amount * 0.012));
     if (g.mode === 'rush') { g.player = Math.max(30, g.player); g.santa = Math.max(30, g.santa); }   // learning: no dying
     if (g.player <= 0 || g.santa <= 0) gameOver(g.santa <= 0 ? 'Santa went down.' : 'You went down.');
   }
@@ -257,8 +283,12 @@ G.Game = (() => {
 
   function newGame() {
     wipe(); G.Quests.reload(); g.pick = null; g.level = 1; g.region = 'europe'; g.score = 0; g.kills = 0; g.bombs = C.bombStart; g.charge = 0;
-    g.mode = 'story'; UI.hideScreen(); Title.show(false); Snd.music('story');
-    Title.story(() => {
+    g.mode = 'story'; UI.hideScreen(); Snd.music('story');
+    const black = document.getElementById('black');
+    black.classList.add('show');
+    document.getElementById('blackText').innerHTML = "<b>December 24, 1993</b><i>Santa's main base · North Pole</i>";
+    setTimeout(() => { Title.show(false); black.classList.remove('show'); tell(); }, 3800);
+    const tell = () => Title.story(() => {
       newWorld('pole');
       cine(done => { Cine.opening(done); blend = 1; }, end => {
         write('started', '1');
@@ -289,6 +319,11 @@ G.Game = (() => {
     const own = window.Files && (window.Files.local ? r.cover + '.png' : window.Files.url(r.cover + '.png'));
     return `${own ? `url('${own}'),` : ''}url('${G.Maps.cover(r)}')`;
   };
+  const HOW_HARD = ['PIECE OF CAKE', 'EASY PEASY', 'CHILLY', 'FROSTY', 'SPICY', 'WILD', 'FIERCE', 'BRUTAL', 'NIGHTMARE', 'IMPOSSIBLE'];
+  // a fat gold star with a thick side and a shine, like a toy
+  const STAR = 'M50 3 L63 32 L95 35 L71 57 L78 90 L50 73 L22 90 L29 57 L5 35 L37 32 Z';
+  const bigStar = () => `<span><svg viewBox="-6 -4 112 108"><path class="side" d="${STAR}" transform="translate(0 8)"/><path class="face" d="${STAR}"/>` +
+    `<path class="in" d="${STAR}" transform="translate(50 50) scale(.62) translate(-50 -50)"/><path class="shine" d="M50 12 L59 34 L50 40 L40 35 Z M17 40 L36 37 L33 47 Z"/></svg></span>`;
   function map(then) {
     const done = cleared(), up = nextUp();
     g.mode = 'map'; UI.showHud(false); UI.reticle(false); In.setTracking(false); Snd.stopLoops(); Snd.music('map');
@@ -299,7 +334,7 @@ G.Game = (() => {
       buttons: G.REGIONS.map((r, i) => {
         const unlocked = done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
         const html = `<div class="cover" style="background-image:${coverOf(r)}"></div>` +
-          `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
+          `<span class="num">${i + 1}</span><span class="tag t${i}">${HOW_HARD[i]}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
           `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}</span>`;
         return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
       }).concat([['🏆 QUESTS', () => quests(() => map(then)), { cls: 'mapbtn' }]])
@@ -322,6 +357,7 @@ G.Game = (() => {
   }
 
   function levelComplete() {
+    G.Base.commit();
     const bonus = Math.round(g.santa + g.player) * 25;
     g.score += bonus;
     const health = (g.santa + g.player) / C.maxHp;
@@ -341,14 +377,14 @@ G.Game = (() => {
     const up = nextUp(), finished = !up && first;
     const reward = () => { g.bombs = C.bombStart; g.charge = 0; };
     const buttons = [up
-      ? ['CONTINUE ▶ ' + up.name.toUpperCase(), () => { reward(); pickRegion(up); next('base'); }]
-      : ['KEEP PLAYING ▶', () => { reward(); g.pick = null; next('base'); }]];
+      ? ['CONTINUE ▶', () => { reward(); map(() => { g.pick = g.region; next('base'); }); }]
+      : ['KEEP PLAYING ▶', () => { reward(); map(() => { g.pick = g.region; next('base'); }); }]];
     buttons.push(['🏆 QUESTS', () => quests(() => showResult(stars, bonus, first, news))], ['MENU', menu]);
     UI.screen({
       tag: finished ? 'ALL 10 COUNTRIES DELIVERED' : region().name.toUpperCase() + ' · DELIVERED',
       title: finished ? '🎄 YOU SAVED CHRISTMAS 🎄' : 'MERRY CHRISTMAS!',
       text: '',
-      stats: `<div class="bigstars"><span>★</span><span>★</span><span>★</span></div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
+      stats: `<div class="bigstars">${bigStar()}${bigStar()}${bigStar()}</div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
         news.map(q => `<div class="reward">🏆 ${q.name}: ${q.gift}</div>`).join('') + progressBar(),
       buttons
     });
@@ -362,7 +398,7 @@ G.Game = (() => {
     if (g.mode === 'result') return;
     if (g.coop) return coopOver(reason);
     g.mode = 'result'; UI.showHud(false); UI.reticle(false); In.setTracking(false); g.vig = 0; UI.vignette(0);
-    G.Quests.save();
+    G.Quests.save(); G.Base.discard();
     Snd.stopLoops(); Snd.music('lose');
     UI.screen({
       tag: 'MISSION FAILED', title: 'TRY AGAIN', text: reason,
@@ -383,6 +419,7 @@ G.Game = (() => {
   }
   addEventListener('keydown', e => { if (e.code !== 'Escape') goFull(); });
   addEventListener('pointerdown', goFull);
+  for (const type of ['pointerup', 'touchend', 'click']) addEventListener(type, goFull);
 
   // ---------- multiplayer ----------
   const hudCoop = on => {
@@ -453,9 +490,10 @@ G.Game = (() => {
   // ---------- title and menu ----------
   function title() {
     g.mode = 'title'; view = 'menu';
-    UI.hideScreen(); UI.showHud(false); Title.show(true, true); Snd.music('title'); In.take('confirm');
+    UI.hideScreen(); document.body.classList.remove('whiteout'); UI.showHud(false); Title.show(true, true); Title.reveal(); Snd.music('title'); In.take('confirm');
   }
   function menu() {
+    G.Base.discard();
     UI.blood(false); Cine.stop(); Snd.stopLoops();
     g.coop = false; hudCoop(false);
     if (worldName !== 'pole') newWorld('pole');
@@ -465,7 +503,8 @@ G.Game = (() => {
     Title.show(true, false); Snd.music('title');
     const started = read('started', '0') === '1' || cleared().length > 0;
     const stats = !canSave ? '⚠ Saving is blocked here. Open the game in its own tab.' : '';
-    const two = G.Touch.on ? [] : [['MULTIPLAYER', coopBegin]];
+    const open = cleared().includes('europe');
+    const two = G.Touch.on ? [] : [['MULTIPLAYER', open ? coopBegin : () => UI.modal('MULTIPLAYER', 'Finish <b>Level 1 · Switzerland</b> to get it.')]];
     const about = ['ASSET PERMISSIONS & CREDITS', credits, { cls: 'minor' }];
     UI.screen({
       art: true, credits: true, stats,
@@ -481,11 +520,42 @@ G.Game = (() => {
 
   function headphones() {
     g.mode = 'boot';
+    Snd.music('title'); Snd.unlock();          // plays straight away where the browser allows it
+    document.body.classList.add('whiteout');
     UI.screen({
       tag: 'FOR THE BEST EXPERIENCE', title: '🎧<br>WEAR HEADPHONES',
-      buttons: [["I'M READY", () => { wantFull = true; goFull(); askCamera(); }]]
+      stats: G.Touch.on ? '⚠ Please play on a <b>laptop or computer</b> for the best experience.<br>This game is not built for phones and may have bugs.' : '',
+      buttons: [["I'M READY", () => { wantFull = true; goFull(); title(); }]]        // full screen only once the camera is allowed
     });
   }
+  // ---------- VR (only if you have a headset) ----------
+  function askVR() {
+    g.mode = 'boot';
+    document.body.classList.add('whiteout');
+    UI.screen({
+      tag: 'BEFORE WE START', title: '🥽<br>THIS GAME IS MADE FOR VR',
+      buttons: [['PLAY WITHOUT VR', askCamera, { cls: 'hero' }], ['PLAY WITH VR', setUpVR]]
+    });
+  }
+  const noVR = why => UI.screen({ tag: 'VR NOT AVAILABLE', title: '🥽', text: why + ' Carrying on without VR.', buttons: [['CONTINUE', askCamera]] });
+  async function setUpVR() {
+    let found = false;
+    try { found = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch (e) { console.warn(e); }
+    if (!found) return noVR('No headset was detected.');
+    UI.screen({ tag: 'VR', title: 'LOADING…', buttons: [['PLEASE WAIT', () => {}, { off: true }]] });
+    try {
+      if (!G.VR) await new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vr.js?v=17'; s.onload = ok; s.onerror = no; document.body.appendChild(s); });
+    } catch (e) { return noVR('The VR files could not be downloaded.'); }
+    UI.screen({
+      tag: 'HEADSET FOUND', title: '🥽<br>PUT ON YOUR HEADSET',
+      text: 'Look to aim · Trigger to choose and bomb · Stick to move',
+      buttons: [['ENTER VR', async () => {
+        try { await G.VR.enter(loop, () => { last = performance.now(); In.state.fallback = G.Touch.on || In.state.dev; requestAnimationFrame(loop); }); title(); }
+        catch (e) { console.warn(e); noVR('VR could not start.'); }
+      }], ['SKIP VR', askCamera]]
+    });
+  }
+
   // the game waits here until the camera works. A computer cannot play without it.
   const PROBLEMS = {
     nocamera: 'No camera found. Connect one, then try again. (On a phone, just open the game there.)',
@@ -502,12 +572,12 @@ G.Game = (() => {
       tag: 'YOUR CAMERA IS THE CONTROLLER',
       title: '📷<br>TURN ON CAMERA',
       text: '💡 Sit in a well-lit room.\n🙂 Head aims  ·  ✊ Fist throws bombs\nNothing is recorded.',
-      stats: (problem || 'Press <b>ALLOW</b> in your browser') + (problem && framed() ? `<br><small>Button not working? Copy this into a new tab:</small><br><input class="addr" readonly value="${address()}" onpointerdown="event.stopPropagation()" onfocus="this.select()">` : ''),
+      stats: (problem || 'Press <b>ALLOW</b> in your browser') + (problem && framed() ? `<div class="corner">Still no camera? Press the <b>“open in new tab”</b> button at the <b>bottom right corner</b> of the game window ↘</div><small>or copy this into a new tab:</small><br><input class="addr" readonly value="${address()}" onpointerdown="event.stopPropagation()" onfocus="this.select()">` : ''),
       buttons: !problem ? [['WAITING…', () => {}, { off: true }]]
         : [['TRY AGAIN', askCamera]].concat(framed() ? [['OPEN IN NEW TAB', () => {}, { href: address() }]] : [])
     });
   }
-  const passGate = () => { if (!atGate) return; atGate = false; title(); };
+  const passGate = () => { if (!atGate) return; atGate = false; headphones(); };
   let tries = 0;
   async function askCamera() {
     const again = tries++ > 0, inFrame = framed();
@@ -556,7 +626,7 @@ G.Game = (() => {
 
   let last = performance.now();
   function loop(now) {
-    requestAnimationFrame(loop);
+    if (!(G.VR && G.VR.active)) requestAnimationFrame(loop);
     const real = Math.max(0, (now - last) / 1000);
     let dt = Math.min(0.05, real); last = now;
     In.update(dt, now);
@@ -565,7 +635,7 @@ G.Game = (() => {
     Title.draw(dt);
     if (In.take('pause')) togglePause();
     if (g.mode === 'story') { Title.updateStory(dt); return; }
-    if (g.mode === 'title' && In.take('confirm')) { Snd.play('ui_select'); menu(); }
+    if (g.mode === 'title' && In.take('confirm') && Title.ready) { Snd.play('ui_select'); menu(); }
     UI.menu();
     if (g.paused) { W.renderer.render(scene, camera); return; }
     if (g.hitStop > 0) { g.hitStop -= dt; dt *= 0.15; }
@@ -576,6 +646,7 @@ G.Game = (() => {
       g.inv -= dt; g.sinv -= dt;
       if ((g.comboT -= dt) <= 0) g.combo = 0;
       g.rush -= dt;
+      watchBusy();
     }
     if (isTurret(mode)) {
       if ((g.calm += dt) > C.regenDelay) { g.player = Math.min(C.maxHp, g.player + C.regen * hard().regen * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * hard().regen * dt); }
@@ -599,7 +670,7 @@ G.Game = (() => {
       s.then();
     } else if (mode === 'death') updateDeath(dt);
 
-    if (playing(g.mode)) hud();
+    if (playing(g.mode)) hud(); else UI.calm();
     weather(dt);
     FX.update(dt);
     g.vig = Math.max(0, g.vig - dt * 1.6);
@@ -611,7 +682,8 @@ G.Game = (() => {
     if (g.mode === 'title' || g.mode === 'boot' || g.mode === 'menu') return;
     W.adapt(real);
     G.Assets.rim.value = G.LOW || W.lite ? 0 : 1;
-    const a = FX.shakeAmt * 0.25, ox = rand(-a, a), oy = rand(-a, a);
+    if (G.VR && G.VR.active) { G.VR.render(); return; }
+    const a = FX.shakeAmt * 0.25 || 0, ox = rand(-a, a), oy = rand(-a, a);
     camera.position.x += ox; camera.position.y += oy;
     W.renderer.render(scene, camera);
     camera.position.x -= ox; camera.position.y -= oy;
@@ -628,8 +700,8 @@ G.Game = (() => {
     Title.show(true, false); Title.preload();
     last = performance.now();
     requestAnimationFrame(loop);
-    headphones();
+    askVR();
   }
 
-  return { start, heal, state: g, diff, hard, region, quick, get sight() { return murk > 0.1 ? 1.6 / scene.fog.density : 1e9; }, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
+  return { start, heal, state: g, diff, hard, region, quick, reward, chargeBomb, screenPos, get blind() { return murk > 0.35 && isTurret(g.mode) && g.mode !== 'rush'; }, get sight() { return murk > 0.1 ? Math.max(30, 1.6 / scene.fog.density) : 1e9; }, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
 })();

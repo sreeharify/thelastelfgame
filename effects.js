@@ -120,6 +120,7 @@ G.FX = (() => {
 
   function update(dt) {
     stepRagdolls(dt);
+    updateStones(dt);
     bits.count = 0;
     for (let i = parts.length - 1; i >= 0; i--) {
       const p = parts[i];
@@ -158,7 +159,23 @@ G.FX = (() => {
   }
 
   // Things thrown at you, and warning rings on the ground. A fixed pool is reused, so nothing is created mid-fight.
-  const KINDS = { snow: [0xffffff, 0x8fd0ff, 0.34, 2.0], ice: [0x9ff0ff, 0x40c0ff, 0.24, 1.6], fire: [0xffb040, 0xff3010, 0.55, 3.4] };
+  // [trail colour, halo colour, halo size]
+  const KINDS = { rock: [0x9a8874, 0xff8a30, 2.0], snow: [0xffffff, 0x5ab4ff, 1.7], ice: [0xbff4ff, 0x20a8ff, 1.3], fire: [0xffc050, 0xff3808, 3.0] };
+  // each is one small model, built once: a lumpy snowball, a crystal shard, a smouldering rock
+  const shapes = {};
+  function shape(kind) {
+    if (shapes[kind]) return shapes[kind];
+    const g = new T.Group(), ball = (color, r, x, y, z, stretch = 1, opts) => { const b = mesh('sphere', color, r, r, r * stretch, x, y, z, g, opts); return b; };
+    if (kind === 'rock') { ball(0x6d6258, 0.7, 0, 0, 0); ball(0x84766a, 0.45, 0.5, 0.2, -0.2); ball(0x55493f, 0.42, -0.45, -0.1, 0.2); ball(0x9a8874, 0.35, -0.1, 0.5, -0.1); }
+    else if (kind === 'snow') { ball(0xf4f9ff, 0.34, 0, 0, 0); ball(0xd6e8ff, 0.2, 0.2, 0.14, -0.08); ball(0xffffff, 0.19, -0.18, -0.1, 0.12); ball(0xc4dcff, 0.16, -0.06, 0.22, -0.14); }
+    else if (kind === 'ice') { ball(0x9fe4ff, 0.13, 0, 0, 0, 4); ball(0xe8fbff, 0.08, 0.12, 0.06, -0.1, 3.5); ball(0x6cc8ff, 0.08, -0.11, -0.07, -0.16, 3.5); }
+    else { ball(0x3a1408, 0.34, 0, 0, 0); ball(0xff7a18, 0.2, 0.2, 0.1, 0.12); ball(0xffc040, 0.16, -0.18, -0.14, 0.1); ball(0xff4a10, 0.18, -0.08, 0.2, -0.16); ball(0x22100a, 0.2, 0.1, -0.2, -0.14); }
+    return shapes[kind] = G.World.merge(g);
+  }
+  const shotMat = new T.MeshBasicMaterial({ vertexColors: true });
+  const shadeGeo = new T.CircleGeometry(0.5, 14); shadeGeo.rotateX(-Math.PI / 2);
+  const shadeMat = new T.MeshBasicMaterial({ color: 0x101828, transparent: true, opacity: 0.35, depthWrite: false });
+  const ahead = new T.Vector3();
   const shots = [], idle = [], rings = [];
   const ringGeo = new T.RingGeometry(0.88, 1, 36), discGeo = new T.CircleGeometry(1, 36);
   ringGeo.rotateX(-Math.PI / 2); discGeo.rotateX(-Math.PI / 2);
@@ -167,26 +184,60 @@ G.FX = (() => {
     if (shots.length >= 36) return null;
     const k = KINDS[kind];
     let o = idle.pop();
-    if (!o) { const m = new T.Group(); m.add(new T.Mesh(geo.sphere, mat(0xffffff))); m.add(glow(0xffffff, 1)); o = { m, pos: new T.Vector3(), from: new T.Vector3(), shot: true }; }
-    const ball = o.m.children[0], halo = o.m.children[1];
-    ball.material = mat(k[0], { emissive: k[1] }); ball.scale.setScalar(k[2]); halo.material.color.setHex(k[1]); halo.scale.setScalar(k[3]);
-    o.from.copy(from); o.pos.copy(from); o.to = to; o.t = 0; o.time = time; o.dmg = dmg; o.arc = arc; o.hp = o.max = hp; o.kind = kind;
+    if (!o) {
+      const m = new T.Group(); m.add(new T.Mesh(shape(kind), shotMat)); for (let i = 0; i < 3; i++) m.add(glow(0xffffff, 1));
+      o = { m, pos: new T.Vector3(), from: new T.Vector3(), shot: true, shade: new T.Mesh(shadeGeo, shadeMat) };
+    }
+    o.m.children[0].geometry = shape(kind);
+    // a halo round it and two fading ones behind, so you can see which way it is flying
+    [[0, 1], [-0.75, 0.62], [-1.4, 0.4]].forEach(([z, size], i) => { const q = o.m.children[i + 1]; q.material.color.setHex(k[1]); q.scale.setScalar(k[2] * size); q.position.z = z; });
+    scene.add(o.shade);
+    o.from.copy(from); o.pos.copy(from); o.to = to; o.t = 0; o.time = time; o.dmg = dmg; o.arc = arc; o.hp = o.max = hp; o.kind = kind; o.who = null; o.trail = false; o.next = 0; o.m.scale.setScalar(1);
     o.m.position.copy(from); scene.add(o.m); shots.push(o);
     return o;
   }
-  function drop(i) { const o = shots.splice(i, 1)[0]; o.hp = 0; scene.remove(o.m); idle.push(o); }
-  function popShot(o) { const i = shots.indexOf(o); if (i < 0) return; puff(o.pos, KINDS[o.kind][1], 2.2, 0.2); burst(o.pos, KINDS[o.kind][0], 6, 6, 0.12); drop(i); }
+  function drop(i) { const o = shots.splice(i, 1)[0]; o.hp = 0; scene.remove(o.m, o.shade); idle.push(o); }
+  function popShot(o) { const i = shots.indexOf(o); if (i < 0) return; puff(o.pos, KINDS[o.kind][1], 2.2, 0.2); burst(o.pos, KINDS[o.kind][0], 10, 7, 0.14); drop(i); }
   // fly every shot; `land(shot)` is told when one arrives
   function updateShots(dt, land) {
     for (let i = shots.length - 1; i >= 0; i--) {
       const o = shots[i]; if (!o) continue; o.t += dt;
       const k = Math.min(1, o.t / o.time), goal = typeof o.to === 'function' ? o.to() : o.to;
+      ahead.copy(o.pos);
       o.pos.lerpVectors(o.from, goal, k).y += Math.sin(k * Math.PI) * o.arc;
       o.m.position.copy(o.pos);
-      if (Math.random() < dt * 14) puff(o.pos, KINDS[o.kind][1], KINDS[o.kind][2] * 2, 0.18);
+      if (o.pos.distanceToSquared(ahead) > 1e-5) o.m.lookAt(ahead.subVectors(o.pos, ahead).add(o.pos));      // nose first
+      const core = o.m.children[0];
+      if (o.kind === 'ice') core.rotation.z += dt * 9; else core.rotation.x += dt * 8;
+      if (o.kind === 'fire') o.m.children[1].scale.setScalar(KINDS.fire[2] * (0.85 + Math.random() * 0.3));
+      const floor = floorAt(o.pos.x, o.pos.z), high = o.pos.y - floor;
+      o.shade.visible = high < 7; o.shade.position.set(o.pos.x, floor + 0.12, o.pos.z);
+      // a stone wave: rocks burst out of the ground along the way it came
+      if (o.trail) { o.pos.y = floor + 0.7; o.m.position.copy(o.pos); if ((o.next -= dt) <= 0) { o.next = 0.07; stone(o.pos, 1); } }
+      if (!G.LOW && Math.random() < dt * 18) puff(o.pos, KINDS[o.kind][0], rand(0.35, 0.8), 0.25);
       if (k < 1) continue;
       drop(i); puff(o.pos, KINDS[o.kind][1], 2.4, 0.18);
       land(o);
+    }
+  }
+  // jagged stones that shoot up out of the ground and sink back; a fixed set, reused
+  const stones = [], stoneGeo = new T.ConeGeometry(0.55, 1.7, 5), stoneMats = [0x6d6258, 0x84766a, 0x55493f].map(c => new T.MeshLambertMaterial({ color: c }));
+  let stoneNext = 0;
+  function stone(at, size = 1) {
+    let r = stones[stoneNext];
+    if (!r) { r = stones[stoneNext] = { m: new T.Mesh(stoneGeo, stoneMats[stoneNext % 3]) }; }
+    stoneNext = (stoneNext + 1) % 70;
+    r.t = 0; r.size = size * (0.7 + Math.random() * 0.8);
+    r.x = at.x + Math.random() - 0.5; r.z = at.z + Math.random() - 0.5; r.y = floorAt(r.x, r.z);
+    r.m.rotation.set(Math.random() * 0.6 - 0.3, Math.random() * 6, Math.random() * 0.6 - 0.3);
+    r.m.scale.setScalar(r.size); r.m.position.set(r.x, r.y - 2, r.z); scene.add(r.m);
+  }
+  function updateStones(dt) {
+    for (const r of stones) {
+      if (!r || !r.m.parent) continue;
+      r.t += dt;
+      if (r.t > 0.8) { scene.remove(r.m); continue; }
+      r.m.position.y = r.y + r.size * (Math.min(1, r.t * 9) * (1 - Math.max(0, r.t - 0.45) / 0.35) * 1.5 - 0.8);
     }
   }
   // a red circle that fills up: get out before it is full
@@ -216,8 +267,9 @@ G.FX = (() => {
   }
   function clearShots() {
     while (shots.length) drop(0);
+    for (const r of stones) if (r) scene.remove(r.m);
     for (const r of rings) if (r.on) { r.on = false; scene.remove(r.edge, r.fill); }
   }
 
-  return { shots, throwAt, popShot, updateShots, ring, inRing, updateRings, clearShots, ragdoll, burst, puff, tracer, explosion, shake, update, clear, setFloor: f => floorAt = f || (() => 0), get shakeAmt() { return shakeAmt; } };
+  return { stone, shots, throwAt, popShot, updateShots, ring, inRing, updateRings, clearShots, ragdoll, burst, puff, tracer, explosion, shake, update, clear, setFloor: f => floorAt = f || (() => 0), get shakeAmt() { return shakeAmt; } };
 })();

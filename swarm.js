@@ -54,15 +54,22 @@ G.Swarm = (() => {
     c.getWorldPosition(eye);
   }
   // e needs: type, pos, yaw, phase; hp and max give it a health bar
+  const spin = new T.Quaternion(), side = new T.Vector3(1, 0, 0), lift = new T.Vector3();
   function add(e) {
-    const k = kinds[e.type], s = k.d.scale;
+    const k = kinds[e.type], s = k.d.scale * (e.big || 1);
     ball.center.set(e.pos.x, e.pos.y + s, e.pos.z); ball.radius = s * 1.6;
     if (!frustum.intersectsSphere(ball)) return;
     const dist = eye.distanceTo(e.pos), list = dist > (G.LOW ? 14 : FAR) + s * 8 ? k.far : k.near, n = list.length;
     // e.atk runs from 0 to 1 during an attack
     const m = e.atk > 0 && k.atk.length ? k.atk[Math.min(k.atk.length - 1, Math.floor(e.atk * k.atk.length))] : list[((Math.floor(e.phase / (Math.PI * 2) * n) % n) + n) % n];
     if (m.count >= k.d.cap) return;
-    root.compose(pos.copy(e.pos), q.setFromAxisAngle(up, e.yaw), scale.setScalar(s));
+    q.setFromAxisAngle(up, e.yaw); pos.copy(e.pos);
+    if (e.roll) {                                   // curled up and rolling about its middle
+      const h = s * 1.1;
+      q.multiply(spin.setFromAxisAngle(side, e.roll));
+      pos.y += h; pos.add(lift.set(0, -h, 0).applyQuaternion(q));
+    }
+    root.compose(pos, q, scale.setScalar(s));
     m.setMatrixAt(m.count++, root);
     const big = e.type === 'grimdall' || e.type === 'brute';
     if (e.max && e.type !== 'grimdall' && dist < seeing && (big || dist < 60)) bar(e.pos.x, e.pos.y + s * 2.55, e.pos.z, e.type === 'brute' ? 2.8 : 0.9 * s, e.hp / e.max);

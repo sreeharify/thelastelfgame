@@ -94,7 +94,7 @@ G.Models = (() => {
     if (u.flash.visible) u.flash.material.rotation = Math.random() * 6;
   }
   // little things you do when nothing is going on, picked at random
-  const ACTS = { wave: 2, cheer: 1.8, salute: 1.6, look: 2.6, spin: 1.8, hop: 1.4, rest: 1.2 };
+  const ACTS = { cheer: 1.8, salute: 1.6, look: 2.6, spin: 1.8, hop: 1.4, flex: 1.8, check: 2.2, dance: 2.4, rest: 1.2 };
   function emote(g, dt) {
     const u = g.userData, [armL, legL, armR, legR] = u.limbs;
     if (!u.act || (u.actT += dt) >= ACTS[u.act]) {
@@ -103,16 +103,18 @@ G.Models = (() => {
     }
     const t = u.actT, k = Math.min(1, t * 4, (ACTS[u.act] - t) * 4);          // ease in and out
     holdGun(g, 0);
-    g.userData.twist = 0; u.bounce = 0;
+    g.userData.twist = 0; u.bounce = 0; u.gun.rotation.z = 0;
     const arm = (a, x, z) => { a.rotation.x += (x - a.rotation.x) * k; a.rotation.z += (z - a.rotation.z) * k; };
     const rest = () => { u.gun.position.y -= 0.36 * k; u.gun.rotation.x = 0.4 * k; };      // let the gun sag on its mount
     legL.rotation.x = legR.rotation.x = 0;
-    if (u.act === 'wave') { rest(); arm(armR, 0, 2.5 + Math.sin(t * 11) * 0.35); }
-    else if (u.act === 'cheer') { rest(); arm(armR, -0.4, 2.6 + Math.sin(t * 12) * 0.35); u.bounce = Math.abs(Math.sin(t * 7)) * 0.22 * k; }       // one fist pumps, the other keeps the gun
+    if (u.act === 'cheer') { rest(); arm(armR, -2.3 - Math.abs(Math.sin(t * 7)) * 0.7, -0.12); u.bounce = Math.abs(Math.sin(t * 7)) * 0.22 * k; }       // one fist pumps, the other keeps the gun
     else if (u.act === 'salute') { rest(); arm(armR, -2.5, -0.55); }
     else if (u.act === 'look') { u.twist = Math.sin(t / ACTS.look * Math.PI * 2) * 0.9; }
     else if (u.act === 'spin') { u.gun.rotation.x = -0.7 * k; u.gun.position.y += 0.2 * k; u.spin.rotation.z += dt * 26; arm(armL, -1.9, 0.3); arm(armR, -1.85, -0.3); }
     else if (u.act === 'hop') { u.bounce = Math.abs(Math.sin(t * 6.8)) * 0.3 * k; legL.rotation.x = -u.bounce * 1.6; legR.rotation.x = u.bounce * 1.6; u.twist = Math.sin(t * 4.5) * 0.3 * k; }
+    else if (u.act === 'flex') { u.gun.position.y += 0.85 * k; u.gun.position.z -= 0.45 * k; arm(armL, -2.85, 0.2); arm(armR, -2.85, -0.2); u.bounce = Math.abs(Math.sin(t * 3.5)) * 0.06 * k; }   // gun held high
+    else if (u.act === 'check') { u.gun.rotation.x = -0.35 * k; u.gun.position.y += 0.16 * k; u.gun.rotation.z = Math.sin(t * 2.8) * 0.7 * k; u.spin.rotation.z += dt * 7; }   // looking the gun over
+    else if (u.act === 'dance') { const b = Math.sin(t * 7); u.twist = b * 0.35 * k; u.bounce = Math.abs(b) * 0.12 * k; legL.rotation.x = Math.max(0, b) * -0.7 * k; legR.rotation.x = Math.max(0, -b) * -0.7 * k; u.gun.rotation.z = b * 0.25 * k; }
   }
 
   // Santa is built from separate limbs so he can walk, bend down and carry things.
@@ -241,9 +243,9 @@ G.Models = (() => {
   function autodrive(parent) {
     const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 400;
     const tex = new T.CanvasTexture(canvas); tex.encoding = T.sRGBEncoding; tex.anisotropy = 4;
-    const unit = new T.Group(); unit.position.set(-0.62, 2.04, -1.3); unit.rotation.set(-0.2, 0.22, 0); parent.add(unit);
+    const unit = new T.Group(); unit.position.set(0.14, 1.69, -0.85); unit.rotation.set(-0.28, 0, 0); unit.scale.setScalar(0.55); parent.add(unit);
     soft(unit, 0.82, 0.54, 0.07, DARK, 0, 0, -0.04, 0.025);
-    soft(unit, 0.08, 0.34, 0.05, BLACK, 0, -0.4, -0.06, 0.015);
+    soft(unit, 0.1, 0.14, 0.05, BLACK, 0, -0.3, -0.06, 0.015);
     const face = new T.Mesh(new T.PlaneGeometry(0.76, 0.475), new T.MeshBasicMaterial({ map: tex, toneMapped: false }));
     unit.add(face);
     let drawn = -1;
@@ -394,9 +396,11 @@ G.Models = (() => {
       // rocket under each wheel, only lit while flying
       const flame = new T.Group(); wheel.add(flame); flame.visible = false;
       mesh('cyl', 0x9aa4b5, 0.3, 0.5, 0.3, -s * 0.1, 0, 0, flame, metal).rotation.z = Math.PI / 2;
-      mesh('cone', 0xffa022, 0.34, 1.5, 0.34, -s * 0.1 + s * 1.0, 0, 0, flame, { emissive: 0xff7a10, emissiveIntensity: 2 }).rotation.z = -s * Math.PI / 2;
-      glow(0xff9a30, 2.6, flame, s * 0.9, 0, 0);
-      wheels.push({ wheel, flame, s, tyre: m });
+      mesh('cyl', 0x2a2f38, 0.36, 0.14, 0.36, s * 0.2, 0, 0, flame, metal).rotation.z = Math.PI / 2;      // nozzle
+      const jets = [[0xfff2c0, 1.1, 0.35], [0xffa830, 1.7, 0.7], [0xff5a18, 1.35, 1.2], [0x5a8cff, 0.8, 0.22]].map(([color, size, at]) => {
+        const q = glow(color, size, flame, s * at, 0, 0); q.userData.size = size; return q;
+      });
+      wheels.push({ wheel, flame, s, tyre: m, jets });
     }
     for (const s of [-1, 1]) {
       mesh('sphere', 0xfff3c4, 0.14, 0.14, 0.08, s * 0.78, 1.16, -2.92, g, { emissive: 0xfff0b0, emissiveIntensity: 2 });
@@ -424,7 +428,9 @@ G.Models = (() => {
     for (const x of [-0.6, 0.6]) A.mesh('lights', g, x, 1.3, 1.97, 1.1);
     for (const s of [-1, 1]) A.mesh('cane', g, s * 1.15, 1.28, -2.15, 1.3).rotation.y = s > 0 ? Math.PI : 0;
     // you, manning the back of the jeep: only shown when the camera looks from outside
-    const driver = commander(); driver.position.set(0, 0.85, 0.75); driver.scale.setScalar(1.25); driver.visible = false; g.add(driver);
+    const driver = commander();
+    driver.position.set(0, 0.85, 0.1);       // the very spot your eyes are in first person
+    driver.scale.setScalar(1.25); driver.visible = false; g.add(driver);
     g.userData.driver = driver;
     return g;
   }
@@ -591,12 +597,23 @@ G.Models = (() => {
     saucerGeo = saucerGeo || baked(g => {
       mesh('sphere', 0x6a7490, 2.4, 0.55, 2.4, 0, 0, 0, g);
       mesh('sphere', 0x3a4058, 1.5, 0.45, 1.5, 0, -0.35, 0, g);
-      mesh('sphere', 0x9ae8ff, 1.0, 0.85, 1.0, 0, 0.4, 0, g);
       mesh('cyl', 0x9aa4c4, 2.2, 0.1, 2.2, 0, 0.14, 0, g);
       mesh('cyl', 0x22263a, 2.42, 0.08, 2.42, 0, -0.04, 0, g);
       mesh('cyl', 0x3a4058, 1.06, 0.18, 1.06, 0, 0.52, 0, g);
-      mesh('cyl', 0x22263a, 0.05, 0.7, 0.05, 0, 1.45, 0, g);
-      mesh('sphere', 0xff4466, 0.11, 0.11, 0.11, 0, 1.82, 0, g);
+      // an open cockpit with a gingerbread pilot at the wheel
+      const bun = 0xc57a38, icing = 0xfff4e4;
+      mesh('sphere', bun, 0.44, 0.46, 0.34, 0, 0.78, 0, g);
+      mesh('sphere', bun, 0.47, 0.45, 0.36, 0, 1.42, 0, g);
+      for (const s of [-1, 1]) {
+        mesh('sphere', bun, 0.36, 0.15, 0.15, s * 0.52, 0.88, 0.04, g).rotation.z = s * 0.45;
+        mesh('sphere', icing, 0.08, 0.13, 0.17, s * 0.72, 0.98, 0.04, g);
+        mesh('sphere', 0x1a1008, 0.075, 0.095, 0.05, s * 0.17, 1.5, 0.32, g);
+        mesh('sphere', 0xe8304a, 0.14, 0.09, 0.07, s * 0.13, 1.05, 0.3, g);
+      }
+      mesh('sphere', icing, 0.19, 0.045, 0.05, 0, 1.27, 0.33, g);
+      mesh('sphere', icing, 0.33, 0.07, 0.3, 0, 1.8, 0, g);
+      mesh('sphere', 0x3aa85a, 0.08, 0.08, 0.06, 0, 0.82, 0.33, g);
+      mesh('sphere', 0x3aa85a, 0.08, 0.08, 0.06, 0, 0.64, 0.33, g);
       for (let i = 0; i < 8; i++) { const a = i * 0.785; mesh('sphere', 0xffe27a, 0.13, 0.11, 0.13, Math.cos(a) * 1.55, 0.42, Math.sin(a) * 1.55, g); }
       for (let i = 0; i < 3; i++) { const a = i * 2.094; mesh('cyl', 0x22263a, 0.14, 0.6, 0.14, Math.cos(a) * 1.1, -0.72, Math.sin(a) * 1.1, g); mesh('sphere', 0x9ae8ff, 0.2, 0.14, 0.2, Math.cos(a) * 1.1, -1.02, Math.sin(a) * 1.1, g); }
       for (let i = 0; i < 10; i++) mesh('sphere', i % 2 ? 0xff4466 : 0x55ff99, 0.2, 0.2, 0.2, Math.cos(i * 0.628) * 2.2, 0, Math.sin(i * 0.628) * 2.2, g);

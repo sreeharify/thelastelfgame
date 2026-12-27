@@ -18,7 +18,30 @@ G.UI = (() => {
     $('bombFill').style.width = (count >= cap ? 100 : charge * 100).toFixed(0) + '%';
   }
 
+  // hits: the heart row flashes and shakes, the lost amount floats off it, viewfinder corners flash red;
+  // below half health the edges of the screen turn red, deeper the lower it gets
+  const was = { player: 1, santa: 1 }, lostSum = { player: 0, santa: 0 }, told = { player: 0, santa: 0 };
+  function hitFeedback(who, share) {
+    const lost = was[who] - share;
+    was[who] = share;
+    if (lost <= 0.001) return;
+    lostSum[who] += lost;
+    const now = performance.now();
+    if (now - told[who] < 350) return;
+    told[who] = now;
+    const row = $(who + 'Hp').closest('.row'), tag = document.createElement('em');
+    row.classList.remove('hit'); void row.offsetWidth; row.classList.add('hit');
+    tag.textContent = '-' + Math.max(1, Math.round(lostSum[who] * 100)); lostSum[who] = 0;
+    row.appendChild(tag); setTimeout(() => tag.remove(), 900);
+    const lens = $('lens'); lens.classList.remove('show'); void lens.offsetWidth; lens.classList.add('show');
+    lens.querySelector('b').textContent = who === 'santa' ? 'SANTA IS HIT!' : 'YOU ARE HIT!';
+  }
+  function danger(share) {
+    const v = share >= 0.5 ? 0 : Math.min(1, (0.5 - share) / 0.45);
+    if (cache.low !== v) { cache.low = v; $('low').style.opacity = v; $('low').classList.toggle('pulse', share < 0.25); }
+  }
   function hud(d) {
+    hitFeedback('player', d.player); hitFeedback('santa', d.santa); danger(Math.max(0, Math.min(d.player, d.santa)));
     health('playerHp', d.player); health('santaHp', d.santa);
     set('score', String(Math.floor(d.score)).padStart(6, '0'));
     set('multi', 'x' + d.multi);
@@ -120,8 +143,18 @@ G.UI = (() => {
     if ((b[2] || {}).href) return els()[selected].click();
     G.Audio.init(); G.Audio.play('ui_select'); b[1]();
   }
+  // a small box in the middle of the screen; a click, tap or Enter closes it
+  function modal(title, text) {
+    let box = $('modal');
+    if (!box) { box = document.createElement('div'); box.id = 'modal'; document.body.appendChild(box); }
+    box.innerHTML = `<div><h3>${title}</h3><p>${text}</p><button tabindex="-1">OK</button></div>`;
+    box.className = 'show';
+    box.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); G.Audio.play('ui_select'); box.className = ''; };
+  }
   function menu() {
     if (!isOpen()) return;
+    const box = $('modal');
+    if (box && box.className) { if (G.Input.take('confirm')) box.className = ''; G.Input.take('left'); G.Input.take('right'); return; }
     const step = (G.Input.take('right') ? 1 : 0) - (G.Input.take('left') ? 1 : 0);
     if (step && buttons.length) {
       do selected = (selected + step + buttons.length) % buttons.length; while (buttons[selected][2] && buttons[selected][2].off);
@@ -140,6 +173,7 @@ G.UI = (() => {
   }
   const showHud = v => { $('hud').classList.toggle('hidden', !v); if (!v) { santaArrow(null); boss(null); gesture(null); duo(null); } };
   const vignette = v => $('vignette').style.opacity = v;
+  const calm = () => { cache.low = null; $('low').style.opacity = 0; $('low').classList.remove('pulse'); $('lens').classList.remove('show'); was.player = was.santa = 1; };
   const blood = v => $('blood').classList.toggle('show', v);
   const cinema = (on, title = '', sub = '') => {
     if (on) { $('banner').classList.remove('show'); $('toast').classList.remove('show'); }
@@ -174,13 +208,20 @@ G.UI = (() => {
       el.className = 'unlock';
       el.innerHTML = `<h2>NEW COUNTRY UNLOCKED</h2><div class="tile"><div class="art" style="background-image:${unlock.image.replace(/"/g, '&quot;')}"></div><div class="lockIcon">🔒</div></div><h3>${unlock.name}</h3><small>click to continue</small>`;
       document.body.appendChild(el);
-      G.Audio.play('wave_clear');
-      later(1100, () => G.Audio.play('star'));
+      G.Audio.play('wave_clear', 0.45);
+      later(1100, () => G.Audio.play('star', 0.7));
       const close = () => el.remove();
       later(600, () => el.onpointerdown = e => { e.stopPropagation(); close(); });
       later(5200, close);
     });
   }
 
-  return { duo, award, hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, showHud, vignette, blood, cinema };
+  // time stands still while you learn a trick
+  function freeze(title, sub, tag) {
+    const el = $('freeze');
+    el.classList.toggle('show', !!title);
+    if (title) $('banner').classList.remove('show');
+    if (title) el.innerHTML = `<div><small>${tag || '⏸ TIME FROZEN'}</small><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div>`;
+  }
+  return { modal, freeze, duo, award, hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, calm, showHud, vignette, blood, cinema };
 })();

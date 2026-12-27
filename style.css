@@ -256,8 +256,7 @@ button.level .stars{display:block;font-size:15px;color:var(--gold);letter-spacin
 button.level small{display:block;font-size:9.5px;letter-spacing:0;font-weight:600;line-height:1.25;opacity:.9;text-transform:none}
 button.level.sel{transform:scale(1.08);border-color:var(--gold);z-index:2}
 button.level.off{cursor:default;border-color:#5a6a86}
-button.level.off .cover{filter:grayscale(1) brightness(.45)}
-button.level .lock{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:36px}
+button.level .lock{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:42px;background:rgba(190,215,255,.22);backdrop-filter:blur(1px);text-shadow:0 3px 10px rgba(0,0,0,.6)}
 
 /* ---------- loading ---------- */
 #loader{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(#132a55,#040816 75%);transition:opacity .6s;text-align:center;padding:20px;color:#fff;font-family:system-ui,sans-serif}
@@ -359,11 +358,23 @@ body:has(#boss:not(.hidden)) #toast{top:150px}
 @media (max-height:520px){#toast{top:46px;font-size:10px;padding:4px 10px}body:has(#boss:not(.hidden)) #toast{top:96px}}
 #black{z-index:12}
 
-.bigstars{display:flex;justify-content:center;gap:10px;margin:6px 0 10px;height:84px}
-.bigstars span{position:relative;font-size:70px;line-height:84px;width:84px;color:rgba(255,255,255,.16)}
-.bigstars span:nth-child(2){font-size:88px}
-.bigstars span.on{color:var(--gold);text-shadow:0 0 22px rgba(255,200,61,.9),0 5px 0 #a86a00;animation:slam .55s cubic-bezier(.2,1.6,.4,1) both}
-.bigstars span.still{animation:none}
+.bigstars{display:flex;justify-content:center;align-items:flex-end;gap:0;margin:10px 0 14px;height:150px}
+.bigstars span{position:relative;width:118px;height:112px;margin:0 -4px}
+.bigstars span:nth-child(1){transform:rotate(-13deg)}
+.bigstars span:nth-child(2){width:158px;height:150px;z-index:2}
+.bigstars span:nth-child(3){transform:rotate(13deg)}
+.bigstars svg{width:100%;height:100%;overflow:visible}
+.bigstars path{stroke-linejoin:round}
+.bigstars .side{fill:#0c1730;stroke:#0c1730;stroke-width:7}
+.bigstars .face{fill:#26365c;stroke:#4a5f8c;stroke-width:4}
+.bigstars .in{fill:#1c2a4a}
+.bigstars .shine{fill:rgba(255,255,255,.08)}
+.bigstars span.on{animation:slam .55s cubic-bezier(.2,1.6,.4,1) both;filter:drop-shadow(0 8px 10px rgba(0,0,0,.5)) drop-shadow(0 0 18px rgba(255,200,61,.8))}
+.bigstars span.on .side{fill:#b25a00;stroke:#7a3800}
+.bigstars span.on .face{fill:#ffc21a;stroke:#fff3b0}
+.bigstars span.on .in{fill:#ffdc4a}
+.bigstars span.on .shine{fill:rgba(255,255,255,.85)}
+@media (max-height:640px){.bigstars{height:104px}.bigstars span{width:80px;height:76px}.bigstars span:nth-child(2){width:108px;height:102px}}
 .bigstars i{position:absolute;left:50%;top:50%;width:9px;height:9px;border-radius:2px;background:#ffe27a;animation:bit .7s ease-out forwards}
 @keyframes slam{0%{transform:scale(4.2) rotate(-70deg);opacity:0}60%{opacity:1}100%{transform:scale(1) rotate(0)}}
 @keyframes bit{to{transform:translate(var(--x),var(--y)) rotate(220deg) scale(.2);opacity:0}}
@@ -411,9 +422,91 @@ button.minor{flex:none;font-size:12px;padding:9px 16px;border-radius:12px;backgr
 .credit{display:flex;flex-direction:column;padding:8px 12px;border-radius:10px;background:rgba(255,255,255,.06);margin-bottom:6px}
 .credit span{opacity:.8}.credit em{font-style:normal;opacity:.65;font-size:12px}.credit a{color:#7cc8ff}
 
-/* the ELF-DRIVE screen, always in view while on the gun */
-#nav{position:fixed;left:20px;bottom:108px;width:190px;height:auto;border-radius:10px;border:2px solid rgba(255,255,255,.3);box-shadow:0 6px 18px rgba(0,0,0,.5);pointer-events:none;z-index:1;display:none}
-body.mobile #nav{left:8px;bottom:auto;top:120px;width:108px}
 
 #buttons a{text-decoration:none;text-align:center}
 input.addr{margin-top:6px;width:min(360px,70vw);padding:8px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.3);background:rgba(0,0,0,.5);color:#fff;text-align:center;user-select:text;pointer-events:auto}
+
+/* being hit */
+#low{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;background:radial-gradient(ellipse at center,transparent 38%,rgba(190,0,20,.35) 70%,rgba(130,0,12,.85) 100%)}
+#low.pulse{animation:throb .9s ease-in-out infinite}
+@keyframes throb{50%{filter:brightness(1.5) saturate(1.3)}}
+#lens{position:fixed;inset:14px;pointer-events:none;opacity:0;z-index:2}
+#lens i{position:absolute;width:52px;height:52px;border:4px solid #ff3348}
+#lens i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}#lens i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}
+#lens i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}#lens i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}
+#lens b{position:absolute;left:50%;top:27%;transform:translateX(-50%);font-size:18px;letter-spacing:5px;color:#ff5566;text-shadow:0 2px 8px #000;white-space:nowrap}
+#lens.show{animation:struck .6s ease-out}
+@keyframes struck{0%{opacity:1;transform:scale(1.05)}40%{opacity:1;transform:scale(.99)}100%{opacity:0;transform:scale(1)}}
+#healthBox .row{position:relative}
+#healthBox .row.hit{animation:rowhit .5s}
+@keyframes rowhit{0%{transform:translateX(-7px);filter:drop-shadow(0 0 12px #ff2b45) brightness(2)}25%{transform:translateX(6px)}50%{transform:translateX(-4px)}75%{transform:translateX(3px)}100%{transform:none;filter:none}}
+#healthBox em{position:absolute;left:100%;margin-left:22px;font-style:normal;font-weight:900;font-size:19px;color:#ff4a5c;text-shadow:0 2px 4px #000;animation:lost .9s ease-out forwards}
+@keyframes lost{from{opacity:1;transform:translateY(0) scale(1.4)}to{opacity:0;transform:translateY(20px) scale(1)}}
+
+#freeze{position:fixed;inset:0;z-index:6;display:flex;justify-content:center;align-items:flex-start;pointer-events:none;opacity:0;transition:opacity .25s;background:radial-gradient(ellipse at center,transparent 40%,rgba(60,140,255,.38))}
+#freeze.show{opacity:1}
+#freeze div{margin-top:13vh;text-align:center;padding:14px 30px;border-radius:18px;background:rgba(6,14,34,.86);border:2px solid #7fd0ff;max-width:88vw}
+#freeze small{letter-spacing:4px;color:#7fd0ff;font-weight:700}
+#freeze h2{margin:6px 0 4px;font-size:clamp(20px,3.4vw,34px);color:#ffe27a}
+#freeze p{margin:0;font-size:clamp(13px,1.8vw,18px);line-height:1.7}
+
+button.level .tag{position:absolute;right:-4px;top:9px;z-index:3;transform:rotate(14deg);padding:4px 8px 4px 16px;background:linear-gradient(#ff3b4e,#c3101f);color:#fff;font-size:10px;font-weight:900;letter-spacing:.5px;border:1px solid #ffd9a0;clip-path:polygon(10px 0,100% 0,100% 100%,10px 100%,0 50%);white-space:nowrap}
+button.level .tag:before{content:'';position:absolute;left:8px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:#fff6dc}
+button.level .new{top:40px;left:6px;right:auto}
+button.level .stars{font-size:20px !important;text-shadow:0 2px 0 #6a4200,0 0 8px #000}
+body.mobile button.level .tag{font-size:7px;padding:2px 4px 2px 12px}
+#modal{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:rgba(3,8,20,.6)}
+#modal.show{display:flex}
+#modal div{background:#0d1a3a;border:2px solid #7fd0ff;border-radius:18px;padding:22px 34px;text-align:center;max-width:86vw;color:#fff;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+#modal h3{margin:0 0 8px;letter-spacing:4px;color:#ffe27a;font-size:24px}
+#modal p{margin:0 0 18px;font-size:17px}
+#modal button{font:inherit;font-weight:700;letter-spacing:2px;padding:9px 34px;border-radius:999px;border:0;background:#fff;color:#0d1a3a;cursor:pointer}
+.corner{margin:10px auto;padding:10px 14px;border:2px solid var(--gold);border-radius:12px;background:rgba(255,200,61,.12);max-width:460px}
+#toast{z-index:20}
+
+/* the title comes out of the fog */
+#fog{position:absolute;inset:0;pointer-events:none;overflow:hidden;opacity:0}
+#fog i,#fog b{position:absolute;display:block}
+#fog i{width:140vw;height:140vh;top:-20vh;background:radial-gradient(closest-side,rgba(214,232,255,.98),rgba(190,214,250,.75) 45%,transparent 100%)}
+#fog i:nth-child(1){left:-60vw}
+#fog i:nth-child(2){left:20vw}
+#fog i:nth-child(3){left:-20vw;top:5vh}
+#fog b{top:-20%;left:-40%;width:22%;height:140%;background:linear-gradient(90deg,transparent,rgba(255,240,200,.35),transparent);transform:skewX(-18deg)}
+#title.reveal #fog{opacity:1}
+#title.reveal{background:#dbe8ff}
+#title.reveal #titleImg,#title.reveal #titleText{animation:emerge 5s cubic-bezier(.25,.6,.3,1) both}
+#title.reveal #fog i:nth-child(1){animation:fogLeft 4.6s .4s ease-in both}
+#title.reveal #fog i:nth-child(2){animation:fogRight 4.6s .4s ease-in both}
+#title.reveal #fog i:nth-child(3){animation:fogUp 4s .2s ease-in both}
+#title.reveal #fog b{animation:sweep 1.4s 3.7s ease-in-out both}
+#title.reveal #pressEnter{animation:enterIn .9s 5s both,pulse 1.8s 5.9s ease-in-out infinite}
+@keyframes emerge{0%{transform:scale(1.22);filter:blur(16px) brightness(1.9) saturate(.3)}60%{filter:blur(3px) brightness(1.15) saturate(.9)}100%{transform:scale(1);filter:none}}
+@keyframes fogLeft{to{transform:translateX(-90vw) scale(1.3);opacity:0}}
+@keyframes fogRight{to{transform:translateX(90vw) scale(1.3);opacity:0}}
+@keyframes fogUp{to{transform:scale(2.2);opacity:0}}
+@keyframes sweep{to{left:130%}}
+@keyframes enterIn{from{opacity:0;letter-spacing:26px}to{opacity:1;letter-spacing:10px}}
+
+/* the questions before the title sit on plain white */
+body.whiteout #screen{background:#fff}
+body.whiteout #screen .card,body.whiteout #screen .card.art{background:#0d1a3a;border-radius:24px;padding:26px 34px;margin:auto;box-shadow:0 20px 60px rgba(10,30,70,.3)}
+/* on a phone the hints stay small and out of the way */
+body.mobile #gesture{width:88px;height:80px;left:11%;top:27%;padding:5px;border-radius:14px;opacity:.85;zoom:1}
+body.mobile #gesture b{min-width:18px;padding:3px 2px;margin:1px;font-size:10px}
+body.mobile #gesture .spacecap b{min-width:60px}
+body.mobile #banner{top:13%}
+body.mobile #banner h2{font-size:22px;letter-spacing:4px}
+body.mobile #banner p{font-size:11px;margin-top:2px}
+body.mobile #freeze{background:none}
+body.mobile #freeze div{margin-top:3vh;padding:6px 14px;border-radius:12px;max-width:62vw}
+body.mobile #freeze h2{font-size:15px;margin:2px 0}
+body.mobile #freeze p{font-size:11px;line-height:1.4}
+body.mobile #freeze small{font-size:8px;letter-spacing:2px}
+body.mobile #cineText{zoom:.7}
+body.whiteout #screen h1{font-size:clamp(24px,4vw,40px);letter-spacing:4px}
+
+/* the button we want people to notice */
+button.hero{font-size:clamp(20px,3.4vw,34px);padding:clamp(16px,3vh,30px) clamp(28px,5vw,64px);border-radius:22px;border:3px solid #fff;background:linear-gradient(#ffd84a,#ff8a1e);color:#2a1400;text-shadow:none;opacity:1;filter:none;animation:heroPop .6s cubic-bezier(.2,1.7,.4,1) both,heroPulse 1.3s ease-in-out .7s infinite}
+button.hero.sel{background:linear-gradient(#ffe46a,#ff9a2e);color:#2a1400}
+@keyframes heroPop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes heroPulse{0%,100%{transform:scale(1);box-shadow:0 6px 0 #a94f00,0 0 0 0 rgba(255,170,40,.75)}50%{transform:scale(1.09);box-shadow:0 6px 0 #a94f00,0 0 0 18px rgba(255,170,40,0)}}

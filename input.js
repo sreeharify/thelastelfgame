@@ -4,7 +4,7 @@ G.Input = (() => {
   const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14';
   const MODELS = 'https://storage.googleapis.com/mediapipe-models/';
   const mobile = () => document.body.classList.contains('mobile');
-  // fallback = no head tracking: phones (touch), or developer mode (Right Ctrl)
+  // fallback = no head tracking: phones (touch), or developer mode (Right Ctrl + `)
   const state = { x: 0, y: 0, face: false, fallback: false, dev: false, hand: '' };
   let onDev = null;
   const keys = {}, touch = { x: 0, y: 0 };
@@ -19,7 +19,8 @@ G.Input = (() => {
     keys[e.code] = true;
     if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
-    if (e.code === 'ControlRight') {
+    if (e.code === 'Backquote' && keys.ControlRight) {
+      e.preventDefault();
       state.dev = !state.dev; state.fallback = state.dev || mobile();
       document.getElementById('camBox').classList.toggle('hidden', !wanted || state.fallback);
       if (onDev) onDev(state.dev);

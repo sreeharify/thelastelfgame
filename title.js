@@ -24,6 +24,15 @@ G.Title = (() => {
     $('pressEnter').classList.toggle('hidden', !prompt);
   }
 
+  // out of the fog: the picture sharpens, the fog parts, a light sweeps across, and only then PRESS ENTER
+  let readyAt = 0;
+  function reveal() {
+    const el = $('title');
+    el.classList.remove('reveal'); void el.offsetWidth; el.classList.add('reveal');
+    readyAt = performance.now() + 5000;
+    setTimeout(() => el.classList.remove('reveal'), 6500);
+  }
+
   function draw(dt) {
     if (!on) return;
     t += dt;
@@ -138,5 +147,5 @@ G.Title = (() => {
   }
   $('story').addEventListener('pointerdown', turn);
 
-  return { show, draw, story, updateStory, preload };
+  return { show, draw, story, updateStory, preload, reveal, get ready() { return performance.now() >= readyAt; } };
 })();

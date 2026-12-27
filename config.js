@@ -1,6 +1,6 @@
 // All tuning lives here.
 window.G = {};
-G.BUILD = 13;
+G.BUILD = 17;
 G.CONFIG = {
   maxHp: 100,            // shown as 10 hearts (yours and Santa's)
   hitDamage: 0.6,        // damage from one small enemy or bullet
@@ -31,8 +31,8 @@ G.CONFIG = {
 
   bombStart: 3,
   bombCap: 6,            // most bombs you can carry
-  killsPerBomb: 25,
-  bombSeconds: 8,        // seconds for one bomb to cook
+  killsPerBomb: 17,
+  bombSeconds: 5.3,      // seconds for one bomb to cook
 
   playerSpeed: 11,
   startCoins: 20,
@@ -45,18 +45,29 @@ G.CONFIG = {
     citySpeed: 0.6         // slows the swarm at the city gate
 };
 
-// How hard a level is, as multiples of level 1. It compounds every level; the last one is meant to be hopeless.
+// How hard a level is, as multiples of level 1. Levels 2-9 climb gently: they are meant to be won
+// by a busy player. The last one climbs far past them and is meant to be hopeless.
 G.scale = level => {
-  const k = Math.max(0, level - 1), last = level >= 10 ? 1.7 : 1, hard = level >= 2 ? 1 : 0;      // no mercy after the first map
-  return {
-    hp: Math.pow(1.22, k) * last * (1 + hard * 0.15),     // enemy health
-    damage: Math.pow(1.24, k) * last * (1 + hard * 0.2),  // what each hit takes from you
-    count: Math.pow(1.17, k) * (level >= 10 ? 1.5 : 1),  // how many come
-    speed: Math.min(1.9, Math.pow(1.065, k)) * (level >= 10 ? 1.15 : 1),
-    gap: Math.max(0.16, Math.pow(0.93, k)),              // how soon you can be hurt again
-    regen: level >= 10 ? 0 : Math.pow(0.8, k)            // healing
+  const k = level > 8 ? 6.2 : Math.max(0, level - 1);      // Mongolia is eased: its saucers are hard enough
+  if (level >= 10) return { hp: 11.5, damage: 14, count: 6, speed: 1.9, gap: 0.52, regen: 0 };
+  return {                              // the same small step every level
+    hp: 1 + 0.06 * k,                // enemy health
+    damage: 1.05 + 0.03 * k,        // what each hit takes from you
+    count: 1 + 0.028 * k,           // how many come
+    speed: 1 + 0.015 * k,
+    gap: 1 - 0.012 * k,             // how soon you can be hurt again
+    regen: Math.max(0.6, 0.9 - 0.035 * k)
   };
 };
+
+// Grimdall's defences. The first two countries have none of the clever ones.
+G.bossSkill = level => ({
+  stun: Math.max(1.8, 3.8 - level * 0.2),                 // seconds a headshot stops him
+  guard: 3 + level * 0.8,                                 // then his head stays shielded this long
+  dodge: level < 3 ? 0 : Math.min(0.75, (level - 2) * 0.1),   // chance to leap clear of a bomb
+  agile: level < 3 ? 0 : Math.min(1, (level - 2) / 7),    // how wildly he weaves
+  swing: level < 3 ? 7 : 12                               // what his axes take from you
+});
 
 // Weather that blinds you. `fog` is its thickness: 0.05 hides things past 30 m, 0.24 hides all but the last few metres.
 // on / off are seconds; the later the level, the thicker and longer.
@@ -72,7 +83,7 @@ G.STORMS = {
   samerica: { name: 'JUNGLE MIST',        color: 0x8fb4a0, fog: 0.07,  on: 16, off: 13, wind: 0.2 },
   africa:   { name: 'DUST STORM',         color: 0x9a6a3a, fog: 0.085, on: 18, off: 12, wind: 1 },
   sasia:    { name: 'CLOUDBURST BLACKOUT', color: 0x050912, fog: 0.105, on: 19, off: 10, wind: 0.8 },
-  casia:    { name: 'MEGA SANDSTORM',     color: 0xa88a5c, fog: 0.16,  on: 21, off: 9,  wind: 1.4 },
+  casia:    { name: 'MEGA SANDSTORM',     color: 0xa88a5c, fog: 0.13,  on: 13, off: 14,  wind: 1.4 },
   oceania:  { name: 'THE LAST STORM',     color: 0xdfe6f4, fog: 0.25,  on: 28, off: 6,  wind: 1.8 }
 };
 
@@ -136,13 +147,13 @@ G.THEMES = {
     fog:0x143c34, skyTop:0x041418, skyLow:0x1c6a58, aurora:0, ground:0x4f9a4a, shade:0x2f6a34, rock:0x5a6a4a,
     road:0x7a5a3a, stripe:0xd8c48a, edge:0xf0a020, mountain:0x24503c, cap:0x7ac48a, hemiSky:0xa8ffd0, hemiGround:0x2a4a20,
     day:{ skyTop:0x3a9ad8, skyLow:0xd0fff0, fog:0x8cc8b0 },
-    moon:0xd4ffe8, flake:0xc8ff90, wind:1, trees:'jungle', houses:'pyramid', city:'Carnival City', landmark:'stonehead', wall:[0x8a9a72, 0x6a7a58], roof:0x2f8a4a
+    moon:0xd4ffe8, flake:0xc8ff90, wind:1, trees:'jungle', houses:'colour', city:'Carnival City', landmark:'stonehead', wall:[0x8a9a72, 0x6a7a58], roof:0x2f8a4a
   },
   savanna: {
-    fog:0x5a3428, skyTop:0x140c24, skyLow:0xd0663a, aurora:0, ground:0xc8a44e, shade:0x9a7a34, rock:0x8a5a38,
-    road:0x8a5a36, stripe:0xe8c878, edge:0x2f7a50, mountain:0x6a3a30, cap:0xe09a60, hemiSky:0xffc890, hemiGround:0x5a4420,
+    fog:0x5a3428, skyTop:0x140c24, skyLow:0xd0663a, aurora:0, ground:0x8c9a3c, shade:0x6a7628, rock:0x7a6448,
+    road:0x9a4a2a, stripe:0xe8c878, edge:0x2f7a50, mountain:0x6a3a30, cap:0xe09a60, hemiSky:0xffc890, hemiGround:0x5a4420,
     day:{ skyTop:0x4a94d8, skyLow:0xffd89a, fog:0xe0b078 },
-    moon:0xffd8a8, flake:0xffd080, wind:6, trees:'acacia', houses:'hut', city:'Sunset City', landmark:'giraffe', wall:[0xb4764a, 0x94582e], roof:0xd8b45a
+    moon:0xffd8a8, flake:0xffd080, wind:6, trees:'acacia', tufts:true, houses:'hut', city:'Sunset City', landmark:'giraffe', wall:[0xb4764a, 0x94582e], roof:0xd8b45a
   },
   monsoon: {
     fog:0x1c2c40, skyTop:0x070d1c, skyLow:0x33506a, aurora:0, ground:0x6a9a5a, shade:0x44704a, rock:0x5a6660,

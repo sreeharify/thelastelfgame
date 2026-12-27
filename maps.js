@@ -38,6 +38,7 @@ G.Maps = (() => {
 
   // ---------- houses, front facing +Z ----------
   function house(kind, w, h, d) {
+    if (kind === 'colour' && Math.random() < 0.12) kind = 'pyramid';
     const g = new T.Group(), th = W.theme, wall = pick(th.wall), roof = th.roof, door = () => box(0x3a2418, w * 0.2, 2.2, 0.2, 0, 1.1, d / 2, g);
     const windows = (from, step, cols) => { for (let y = from; y < h - 0.5; y += step) for (let i = 0; i < cols; i++) pane(w * 0.55 / cols, 0.9, (i - (cols - 1) / 2) * w * 0.8 / cols, y, d / 2 + 0.05, g); };
     if (kind === 'tower') {
@@ -64,6 +65,11 @@ G.Maps = (() => {
         pane(w * k * 0.2, 1, -w * k * 0.22, y + 1.3, d * k / 2 + 0.05, g); pane(w * k * 0.2, 1, w * k * 0.22, y + 1.3, d * k / 2 + 0.05, g);
       }
       for (const x of [-w / 2, w / 2]) ball(0xff3a2a, 0.4, 0.5, 0.4, x, 2.1, d / 2 + 0.8, g, { emissive: 0xff2a10 });
+    } else if (kind === 'colour') {                                      // bright hillside homes
+      const c = pick([0xff6a4a, 0xffc830, 0x30b8c8, 0xf078a8, 0x6ac850, 0x5a7ae0]), tall = h * 0.85;
+      box(c, w, tall, d, 0, tall / 2, 0, g); box(pick([0xfaf4e4, 0xd8583a]), w + 0.5, 0.3, d + 0.5, 0, tall, 0, g); door(); windows(2.9, 2.1, 3);
+      box(pick([0xff6a4a, 0xffc830, 0x30b8c8, 0xf078a8]), w * 0.6, 1.8, d * 0.6, w * 0.15, tall + 1, -d * 0.1, g);
+      box(0xfaf4e4, w * 0.7, 0.15, d * 0.7, w * 0.15, tall + 2, -d * 0.1, g);
     } else if (kind === 'pyramid') {
       const steps = 4, sh = Math.max(1.2, h / steps);
       for (let i = 0; i < steps; i++) { const k = 1.25 - i * 0.22; box(i % 2 ? th.wall[0] : th.wall[1], w * k, sh, d * k, 0, sh * i + sh / 2, 0, g); }

@@ -100,7 +100,7 @@ G.Audio = (() => {
     boss_roar:  [() => { tone(110, 1.1, 'sawtooth', 0.22, -60); noise(0.9, 0.2, 300); }, 1.5, 0.6],
     boss_attack:[() => { noise(0.5, 0.22, 900); tone(200, 0.5, 'triangle', 0.18, -140); }, 0.6, 0.45],
     boss_down:  [() => { tone(220, 1.6, 'sawtooth', 0.22, -180); noise(1.2, 0.25, 600); }, 1, 0.6],
-    star:       [() => { noise(0.25, 0.3, 500); tone(660, 0.3, 'triangle', 0.2, 500); }, 0.1, 0.9],
+    star:       [() => { noise(0.18, 0.1, 500); tone(660, 0.3, 'triangle', 0.09, 500); }, 0.1, 0.35],
     fireworks:  [() => { noise(0.4, 0.18, 2000); tone(900, 0.4, 'sine', 0.07, -500); }, 0.35, 0.35]
   };
   const fileOf = name => SFX[name][3] || 'sfx_' + name;
@@ -153,13 +153,16 @@ G.Audio = (() => {
 
   // ---------- music: one track at a time, always faded, never restarted while it stays the same ----------
   const TRACKS = { title: 'titlemenutrack', base: 'basemusic', tense: 'tensetrack', win: 'wintrack', lose: 'losetrack' };
-  const WHICH = { title: 'title', story: 'title', porch: 'base', arrival: 'base', base: 'base', map: 'base', danger: 'tense', drive: 'tense', chase: 'tense', city: 'tense', fly: 'tense', boss: 'tense', win: 'win', lose: 'lose' };
+  const WHICH = { title: 'title', story: 'title', porch: 'base', arrival: 'tense', base: 'base', danger: 'tense', drive: 'tense', chase: 'tense', city: 'tense', fly: 'tense', boss: 'tense', win: 'win', lose: 'lose' };
   let wanted = null, level = 0.32, beat = 0, step = 0;
   function music(name) {
     if (name == null) { wanted = null; return; }
+    // the level screens carry on with whatever battle or camp music was already playing
+    if (name === 'map') { if (wanted === 'tense' || wanted === 'base') return; name = 'danger'; }
     const next = WHICH[name.split('_')[0]] || 'tense';
-    level = name === 'porch' ? 0.18 : next === 'tense' ? 0.28 : 0.32;
-    if (next !== wanted && (next === 'win' || next === 'lose')) { const f = load(TRACKS[next]); if (f.ok) try { f.pool[0].currentTime = 0; } catch (e) {} }
+    level = name === 'porch' ? 0.3 : next === 'tense' ? 0.28 : 0.32;
+    // a song that had stopped starts again from the beginning, never from where it was left
+    if (next !== wanted) { const f = load(TRACKS[next]); if (f.ok && (f.pool[0].paused || next === 'win' || next === 'lose')) try { f.pool[0].currentTime = 0; } catch (e) {} }
     wanted = next;
   }
   function updateMusic(dt) {
@@ -198,5 +201,5 @@ G.Audio = (() => {
   }
 
   const names = () => [...Object.values(TRACKS), ...Object.keys(SFX).map(fileOf)];
-  return { init, play, hush, loop, stopLoops, music, update, preload, names };
+  return { init, unlock, play, hush, loop, stopLoops, music, update, preload, names };
 })();

@@ -36,11 +36,11 @@ G.Track = (() => {
       }
     }
     run(60);
-    wild(170);
+    wild(430);
     bend(-h, 30, true); run(105, 0, true);
     const centre = pts.length;                 // your base sits here
     run(125, 0, true);
-    wild(length() + 1000);
+    wild(length() + 2000);
     bend(-h, 40); goal = -0.02; run(70);
     const gate = pts.length;                   // you park here
     goal = 0; run(100, 0, true);
@@ -142,12 +142,25 @@ G.Track = (() => {
 
   function instances(model, places) {
     if (!places.length) return;
-    const mesh = new T.InstancedMesh(W.merge(model), W.mergedMat, places.length), o = new T.Object3D();
-    places.forEach((p, i) => {
-      o.position.copy(p.pos); o.scale.setScalar(p.s || 1); o.rotation.set(0, p.r || 0, 0); o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix);
-    });
-    mesh.frustumCulled = false; group.add(mesh);
+    const source = W.merge(model), stretches = new Map(), o = new T.Object3D();
+    for (const p of places) {
+      const k = Math.floor((p.at || 0) / 90);
+      if (!stretches.has(k)) stretches.set(k, []);
+      stretches.get(k).push(p);
+    }
+    for (const [k, list] of stretches) {
+      const geometry = new T.BufferGeometry();
+      for (const name in source.attributes) geometry.setAttribute(name, source.attributes[name]);
+      geometry.setIndex(source.index);
+      const box = new T.Box3(); list.forEach(p => box.expandByPoint(p.pos));
+      geometry.boundingSphere = box.getBoundingSphere(new T.Sphere()); geometry.boundingSphere.radius += 18;
+      const mesh = new T.InstancedMesh(geometry, W.mergedMat, list.length);
+      list.forEach((p, i) => {
+        o.position.copy(p.pos); o.scale.setScalar(p.s || 1); o.rotation.set(0, p.r || 0, 0); o.updateMatrix();
+        mesh.setMatrixAt(i, o.matrix);
+      });
+      mesh.userData.upto = (k + 1) * 90; group.add(mesh);
+    }
   }
 
   const outsideBase = p => Math.hypot(p.x, p.z) > BASE_R + 4;
@@ -180,7 +193,7 @@ G.Track = (() => {
       }
     }
     // joined a street at a time, so streets out of sight cost nothing
-    for (const block of new Set(town.map(t => t.at))) bake(town.filter(t => t.at === block).map(t => t.house));
+    for (const block of new Set(town.map(t => t.at))) { const list = town.filter(t => t.at === block).map(t => t.house); list.upto = (block + 1) * 140; bake(list); }
   }
   function bake(houses) {
     const town = new T.Group(); houses.forEach(h => town.add(h));
@@ -191,7 +204,7 @@ G.Track = (() => {
       if (!list.length) continue;
       const bag = new T.Group();
       for (const o of list) { const m = new T.Mesh(o.geometry, o.material); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); bag.add(m); }
-      group.add(new T.Mesh(W.merge(bag), material));
+      const mesh = new T.Mesh(W.merge(bag), material); mesh.userData.upto = houses.upto; group.add(mesh);
     }
   }
   function scenery() {
@@ -201,14 +214,14 @@ G.Track = (() => {
       const inCity = s > marks.city - 90;
       for (const side of [-1, 1]) {
         const e = at(s, side * (HALF + 0.6)).pos;
-        if (snowy() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
+        if (snowy() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ at: s, pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
         if (s < marks.city && Math.random() < ({ palm: 0.3, acacia: 0.25, birch: 0.45, sakura: 0.45 }[W.theme.trees] || 0.65)) {
           const p = at(s, side * rand(11, 46)).pos;
-          if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10) && free(p.x, p.z, 2)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
+          if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10) && free(p.x, p.z, 2)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ at: s, pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
         }
         if (!inCity && Math.random() < 0.13) {
           const p = at(s, side * rand(8.6, 10)).pos;
-          if (outsideBase(p) && clearance(p.x, p.z) > 8 && free(p.x, p.z, 1.5)) { p.y = height(p.x, p.z) - 0.2; rocks.push({ pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
+          if (outsideBase(p) && clearance(p.x, p.z) > 8 && free(p.x, p.z, 1.5)) { p.y = height(p.x, p.z) - 0.2; rocks.push({ at: s, pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
         }
       }
     }
@@ -218,9 +231,20 @@ G.Track = (() => {
       const side = n % 2 ? 1 : -1, a = at(s), p = at(s, span ? 0 : side * rand(10.5, 13)).pos;
       if (!outsideBase(p) || Math.hypot(p.x, p.z) < BASE_R + 14 || (!span && (clearance(p.x, p.z) < 9.5 || !free(p.x, p.z, 4)))) continue;
       p.y = span ? a.pos.y : height(p.x, p.z) - 0.3;
-      marks_.push({ pos: p, s: 1, r: span ? -a.h : -a.h - side * Math.PI / 2 });
+      marks_.push({ at: s, pos: p, s: 1, r: span ? -a.h : -a.h - side * Math.PI / 2 });
     }
     instances(G.Maps.landmark(kind), marks_);
+    if (W.theme.tufts && !W.lite) {                       // clumps of dry grass
+      const tuft = new T.Group();
+      for (let i = 0; i < 6; i++) { const a = i * 1.05; W.mesh('cone', i % 2 ? 0xc8b050 : 0x9aa040, 0.09, 0.9, 0.09, Math.cos(a) * 0.25, 0.4, Math.sin(a) * 0.25, tuft).rotation.set(Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3); }
+      const clumps = [];
+      for (let s = 20; s < marks.city - 90; s += 2.5) {
+        const p = at(s, (Math.random() < 0.5 ? -1 : 1) * rand(7.5, 30)).pos;
+        if (!outsideBase(p) || clearance(p.x, p.z) < 7.5) continue;
+        p.y = height(p.x, p.z) - 0.1; clumps.push({ at: s, pos: p, s: rand(0.6, 1.5), r: rand(0, 6) });
+      }
+      instances(tuft, clumps);
+    }
     const cane = new T.Group(); G.Assets.mesh('cane', cane);
     instances(cane, canes);
     trees.forEach((list, kind) => instances(W.pine(1, kind), list));
@@ -231,6 +255,7 @@ G.Track = (() => {
 
   function city() {
     const gateS = marks.city + 10, th = W.theme, warm = !th.snowy;
+    cityGroup = new T.Group(); group.add(cityGroup);
     const stone = th.wall ? th.wall[0] : 0x8892ab, stone2 = th.wall ? th.wall[1] : 0x6d7894;
     const town = new T.Group();                 // every building is joined into one shape
     const place = (model, s, lat) => {
@@ -253,9 +278,10 @@ G.Track = (() => {
     }
     W.mesh('box', stone, 16, 1.6, 2, 0, 9, 0, gate);
     for (let i = 0; i < 17; i++) W.glow([0xff4466, 0xffd24a, 0x55ff88][i % 3], 1.1, gate, -8 + i, 8, -1.2);
-    gate.position.copy(p.pos); gate.rotation.y = -p.h; group.add(gate);
-    for (let s = gateS + 12; s < marks.length - 4; s += 11) for (const side of [-1, 1]) place(W.house(7, rand(4, 9), 6), s, side * rand(14, 18));
-    for (const lat of [-18, -6, 6, 18]) place(W.house(9, rand(8, 14), 7), marks.length - 2, lat);
+    gate.position.copy(p.pos); gate.rotation.y = -p.h; cityGroup.add(gate);
+    const end = Math.min(marks.length, gateS + 100);
+    for (let s = gateS + 12; s < end - 4; s += 11) for (const side of [-1, 1]) place(W.house(7, rand(4, 9), 6), s, side * rand(14, 18));
+    for (const lat of [-18, -6, 6, 18]) place(W.house(9, rand(8, 14), 7), end - 2, lat);
     // festive guards at the gate
     for (const side of [-1, 1]) {
       place(single3('nutcracker', 5), gateS - 3, side * 8.2);
@@ -268,8 +294,30 @@ G.Track = (() => {
     for (const [list, material] of [[solid, W.mergedMat], [panes, W.paneMat]]) {
       const bag = new T.Group();
       for (const o of list) { const m = new T.Mesh(o.geometry, o.material); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); bag.add(m); }
-      const mesh = new T.Mesh(W.merge(bag), material); mesh.userData.own = true; group.add(mesh);
+      const mesh = new T.Mesh(W.merge(bag), material); mesh.userData.own = true; cityGroup.add(mesh);
     }
+  }
+
+  let cityGroup = null, roads = [];
+  function road() {
+    roads.forEach(m => { group.remove(m); m.geometry.dispose(); });
+    const before = group.children.length;
+    ribbon(-HALF, HALF, 0.02, W.theme.road);
+    ribbon(-2.7, -1.7, 0.035, W.theme.stripe); ribbon(1.7, 2.7, 0.035, W.theme.stripe);
+    ribbon(-HALF - 0.65, -HALF - 0.5, 0.8, W.theme.edge, p => outsideBase(p) && !p.wide);
+    ribbon(HALF + 0.5, HALF + 0.65, 0.8, W.theme.edge, p => outsideBase(p) && !p.wide);
+    roads = group.children.slice(before);
+  }
+  const widen = () => { const gate = marks.city / STEP; pts.forEach((p, i) => p.wide = i > gate - 60 && i < gate + 70); };
+  // put the city gate `s` metres along the road (used when the last wave is beaten early)
+  function moveCity(s) {
+    if (!cityGroup || s >= marks.city) return;
+    group.remove(cityGroup);
+    cityGroup.traverse(o => o.isMesh && o.geometry.dispose());
+    marks.city = Math.round(s / STEP) * STEP;
+    widen(); road();
+    group.children.forEach(o => { if (o.userData.upto > marks.city - 90) o.visible = false; });     // nothing grows where the houses now stand
+    city();
   }
 
   function build() {
@@ -280,14 +328,12 @@ G.Track = (() => {
     generate();
     group = new T.Group(); scene.add(group);
     terrain();
-    ribbon(-HALF, HALF, 0.02, W.theme.road);
-    ribbon(-2.7, -1.7, 0.035, W.theme.stripe); ribbon(1.7, 2.7, 0.035, W.theme.stripe);
-    ribbon(-HALF - 0.65, -HALF - 0.5, 0.8, W.theme.edge, p => outsideBase(p) && !p.wide);
-    ribbon(HALF + 0.5, HALF + 0.65, 0.8, W.theme.edge, p => outsideBase(p) && !p.wide);
+    roads = [];
+    road();
     scenery();
     city();
     return marks;
   }
 
-  return { build, at, height, HALF, BASE_R, LANE, get marks() { return marks; } };
+  return { build, moveCity, at, height, HALF, BASE_R, LANE, get marks() { return marks; } };
 })();
