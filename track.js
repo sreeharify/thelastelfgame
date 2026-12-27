@@ -217,11 +217,11 @@ G.Track = (() => {
         if (snowy() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ at: s, pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
         if (s < marks.city && Math.random() < ({ palm: 0.3, acacia: 0.25, birch: 0.45, sakura: 0.45 }[W.theme.trees] || 0.65)) {
           const p = at(s, side * rand(11, 46)).pos;
-          if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10) && free(p.x, p.z, 2)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ at: s, pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
+          if (Math.hypot(p.x, p.z) > BASE_R + 8 && !(Math.abs(p.x) < 62 && Math.abs(p.z) < 50) && clearance(p.x, p.z) > (inCity ? 24 : 10) && free(p.x, p.z, 2)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ at: s, pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
         }
         if (!inCity && Math.random() < 0.13) {
           const p = at(s, side * rand(8.6, 10)).pos;
-          if (outsideBase(p) && clearance(p.x, p.z) > 8 && free(p.x, p.z, 1.5)) { p.y = height(p.x, p.z) - 0.2; rocks.push({ at: s, pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
+          if (outsideBase(p) && !(Math.abs(p.x) < 62 && Math.abs(p.z) < 50) && clearance(p.x, p.z) > 8 && free(p.x, p.z, 1.5)) { p.y = height(p.x, p.z) - 0.2; rocks.push({ at: s, pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
         }
       }
     }

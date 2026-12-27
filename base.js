@@ -377,25 +377,38 @@ G.Base = (() => {
   }
 
   // ---------- solid things, and finding the way round them ----------
+  const EXTRA = [
+    // pines standing about the field
+    ...[[-22, -39], [-58, 45], [-4, 34], [22, 22], [24, -26], [-6, -34], [28, 4], [-50, -34]].map(([x, z]) => [x, z, 1.4]),
+    [18, 34, 1.1], [12.4, -5.6, 0.9], [13.4, -5, 0.7], [15.6, -6, 0.8], [10.3, -3.2, 0.6],      // snowman, parcels by the tree
+    [-1.46, 0, 0.6], [9.46, 0, 0.6], [-3.2, 0.5, 0.4], [11.2, 0.5, 0.4],                        // nutcrackers and lamps
+    ...[[8, 9], [9, 19], [20, 24], [31, 14], [33, -2], [31, -18], [20, -26], [8, -16]].map(([x, z]) => [x, z, 0.35]),    // light posts
+    [18, -1, 2.9],                                                                               // the great tree
+    // the spare sledges, along their whole length
+    ...[[24, 18, 2.3], [30, -26, 0.7]].flatMap(([x, z, a]) => [-7, -4.5, -1.6, 1].map(d => [x + Math.sin(a) * d, z + Math.cos(a) * d, 1.4]))
+  ];
+  // buildings and the sign are square: [x, z, half width, half depth]
+  const BOXES = [[SHOP.x, SHOP.z, 6.85, 3.55], [28, 7, 3.05, 6.1], [2, 9.5, 2.8, 0.4]];       // to the edge of the roofs
   const PROPS = [[14, -8, 2.3], [-4, -9, 1.1], [-0.2, 0, 0.9], [8.2, 0, 0.9], [-3.2, 0.5, 0.45], [11.2, 0.5, 0.45],
     [-9, 15, 1.1], [-20, -16, 1.0], [2, 14, 1.0], [-18, 22, 1.2]];
   const SQUARE_CRATES = [[9, 16], [-17, -6], [18, -12], [-9, 20], [-12, -19]];
-  const SQUARE_PROPS = [[-7, -8, 1.8], ...SQUARE_CRATES.map(([x, z]) => [x, z, 1.1])];
+  const SQUARE_PROPS = [[-7, -8, 2], ...SQUARE_CRATES.map(([x, z]) => [x, z, 1.1]), ...ring(8, 18, 0.4).map(([x, z]) => [x, z, 0.45]),
+    ...[[38, 38], [-38, 38], [38, -38], [-38, -38]].map(([x, z]) => [x, z, 5])];
   let GW = 95, GH = 93;
   const solid = new Uint8Array(101 * 101);
-  const inShop = (x, z, pad) => !arena && Math.abs(x - SHOP.x) < 4.8 + pad && Math.abs(z - SHOP.z) < 3.3 + pad;
+  const inShop = (x, z, pad) => !arena && BOXES.some(([bx, bz, w, d]) => Math.abs(x - bx) < w + pad && Math.abs(z - bz) < d + pad);      // inside any building
   let blockers = [], dirty = true, fieldT = 0, toSantaField = null, toHeroField = null;
   function refreshBlockers() {
     dirty = false;
-    blockers = (arena ? SQUARE_PROPS : PROPS.concat(CAMP)).slice();
+    blockers = (arena ? SQUARE_PROPS : PROPS.concat(CAMP, EXTRA)).slice();
     const car = G.Turret.car.position, sled = G.Turret.sled.position;
     for (const z of [-1.7, 0, 1.6]) blockers.push([car.x, car.z + z, 1.5]);
     for (const [z, r] of [[-0.4, 1.5], [1.3, 1.5], [-4.5, 1.4], [-7, 1.4]]) blockers.push([sled.x, sled.z + z, r]);
     for (const p of pads) if (p.model) blockers.push([p.x, p.z, 1.25]);
     for (let j = 0; j < GH; j++) for (let i = 0; i < GW; i++) {
       const x = BOUNDS.x0 + i, z = BOUNDS.z0 + j;
-      let hit = inShop(x, z, 0.5);
-      for (let k = 0; !hit && k < blockers.length; k++) { const b = blockers[k]; hit = (x - b[0]) ** 2 + (z - b[1]) ** 2 < (b[2] + 0.55) ** 2; }
+      let hit = inShop(x, z, 0.85);
+      for (let k = 0; !hit && k < blockers.length; k++) { const b = blockers[k]; hit = (x - b[0]) ** 2 + (z - b[1]) ** 2 < (b[2] + 0.75) ** 2; }
       solid[j * GW + i] = hit ? 1 : 0;
     }
   }
@@ -483,11 +496,15 @@ G.Base = (() => {
   // stay inside the base and out of the workshop
   function dodgeShop(p, radius) {
     if (arena) return false;
-    const hx = 4.7 + radius, hz = 3.2 + radius, dx = p.x - SHOP.x, dz = p.z - SHOP.z;
-    if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) return false;
-    if (hx - Math.abs(dx) < hz - Math.abs(dz)) p.x = SHOP.x + Math.sign(dx || 1) * hx;
-    else p.z = SHOP.z + Math.sign(dz || 1) * hz;
-    return true;
+    let hit = false;
+    for (const [x, z, w, d] of BOXES) {
+      const hx = w + radius - 0.1, hz = d - 0.1 + radius, dx = p.x - x, dz = p.z - z;
+      if (Math.abs(dx) >= hx || Math.abs(dz) >= hz) continue;
+      if (hx - Math.abs(dx) < hz - Math.abs(dz)) p.x = x + Math.sign(dx || 1) * hx;
+      else p.z = z + Math.sign(dz || 1) * hz;
+      hit = true;
+    }
+    return hit;
   }
   function contain(p, radius = 0.6) {
     p.x = Math.max(BOUNDS.x0, Math.min(BOUNDS.x1, p.x));
@@ -504,7 +521,7 @@ G.Base = (() => {
     spawnT = 0;
     if (!coop || gifts.length < 3) for (let i = 0; i < (tut ? 2 : 3); i++) addGift();
     UI.banner(coop ? 'WAVE ' + wave : 'WAVE ' + wave + ' / ' + waves, '', 1800); Snd.play('wave_start');
-    if (!tut && (coop ? wave % 5 === 0 : G.Game.bossWave())) { const at = coop ? edge(rand(0, 6.28)) : V(-55, 0, rand(-30, 30)); spawn('grimdall', at.x, at.z); }
+    if (!tut && (coop ? wave % 5 === 0 : G.Game.bossWave())) { const at = coop ? edge(rand(0, 6.28)) : V(-70, 0, rand(-30, 30)); spawn('grimdall', at.x, at.z); }
   }
   function addGift() {
     const m = M.gift3d(Math.floor(rand(0, 3)), 0.95);
@@ -524,7 +541,12 @@ G.Base = (() => {
     enemies.push({ type, d: big ? Object.assign({}, d, { scale: d.scale * 1.55, points: d.points * 3 }) : d, big: big ? 1.55 : 0, kit, skill: rand(3, 6), pos: V(x, 0, z), hp: big ? hp * 4 : hp, max: big ? hp * 4 : hp, speed: d.speed * (tut ? 0.65 : 1.22) * G.Game.diff(), phase: rand(0, 6), yaw: 0, side: Math.random() < 0.5 ? 1 : -1, cool: 0, lunge: 0, aim: rand(1.5, 3.5), volley: 3 });
   }
 
-  const edge = a => V(Math.cos(a) * 45, 0, Math.sin(a) * 45);
+  const edge = a => {                                                   // behind the ring of trees, never through a house
+    const q = ((a % 1.5708) + 1.5708) % 1.5708;
+    if (Math.abs(q - 0.785) < 0.14) a += 0.29;
+    return V(Math.cos(a) * 58, 0, Math.sin(a) * 58);
+  };
+  const outside = p => arena ? Math.hypot(p.x, p.z) > SQUARE.radius - 1 : p.x < BOUNDS.x0 + 1;
   function damage(e, n, by) {
     if (e.hp <= 0) return;
     e.hp -= n;
@@ -735,7 +757,7 @@ G.Base = (() => {
       if (!ai.scared && t - warned > 6) { warned = t; Snd.play('santa_scared'); UI.toast('🎅 Santa is scared! Clear his path'); }
       ai.scared = true; how.scared = true; how.carry = ai.state === 'carry';
       santa.rotation.y = Math.atan2(scary.pos.x - santa.position.x, scary.pos.z - santa.position.z);
-      if (scary.pos.distanceTo(santa.position) < 4) { santa.position.x -= Math.sin(santa.rotation.y) * 1.3 * dt; santa.position.z -= Math.cos(santa.rotation.y) * 1.3 * dt; }
+      if (scary.pos.distanceTo(santa.position) < 4) { santa.position.x -= Math.sin(santa.rotation.y) * 1.3 * dt; santa.position.z -= Math.cos(santa.rotation.y) * 1.3 * dt; pushOut(santa.position, 0.75); dodgeShop(santa.position, 0.9); }
     } else {
       ai.scared = false;
       if (ai.state === 'go' || ai.state === 'carry') {
@@ -744,7 +766,7 @@ G.Base = (() => {
         if (d > 1.3) {
           const key = cell(target.x, target.z);
           if (ai.key !== key || ai.fieldAge !== fieldT) { ai.key = key; ai.field = field(target); ai.fieldAge = fieldT; }
-          const w = steer(santa.position, target, ai.field);
+          const w = steer(santa.position, target, ai.field, 0.8);
           santa.position.x += w.x * v * dt; santa.position.z += w.z * v * dt;
           santa.rotation.y = turn(santa.rotation.y, Math.atan2(w.x, w.z), dt * 9);
           if (d > 2.2) pushOut(santa.position, 0.75);
@@ -779,7 +801,7 @@ G.Base = (() => {
     if (hot) {
       const dx = santa.position.x - hot.x, dz = santa.position.z - hot.z, l = Math.hypot(dx, dz);
       const ux = l > 0.3 ? dx / l : 1, uz = l > 0.3 ? dz / l : 0;
-      santa.position.x += ux * 6 * dt; santa.position.z += uz * 6 * dt; pushOut(santa.position, 0.75);
+      santa.position.x += ux * 6 * dt; santa.position.z += uz * 6 * dt; pushOut(santa.position, 0.75); dodgeShop(santa.position, 0.9);
     }
     M.animSanta(santa, how, t);
     for (let i = flying.length - 1; i >= 0; i--) {
@@ -884,6 +906,12 @@ G.Base = (() => {
   function updateEnemies(dt) {
     for (const e of enemies) {
       const p = e.pos;
+      if (outside(p)) {                                     // still in the woods: walk out between the trees first
+        const gx = arena ? -p.x : 1, gz = arena ? -p.z : 0, l = Math.hypot(gx, gz) || 1, pace = Math.max(3, e.speed * 2);
+        p.x += gx / l * pace * dt; p.z += gz / l * pace * dt;
+        if (e.kx || e.kz) e.kx = e.kz = 0;
+        e.yaw = Math.atan2(gx, gz); e.phase += dt * pace * 2.6; continue;
+      }
       const toSanta = Math.hypot(santa.position.x - p.x, santa.position.z - p.z);
       let near = one, toHero = 1e9;
       for (const m of team()) { const away = Math.hypot(m.h.position.x - p.x, m.h.position.z - p.z); if (away < toHero) { toHero = away; near = m; } }
@@ -1119,7 +1147,7 @@ G.Base = (() => {
           for (let i = 0; i < n; i++) {
             const r = Math.random(), type = tut ? 'elf' : r < 0.02 * (mix.brute || 1) * wave / 2 ? 'brute' : r < 0.14 ? 'runner' : r < 0.2 ? 'snowman' : 'elf';
             if (coop) { const at = edge(side + rand(-0.16, 0.16)); spawn(type, at.x, at.z); }
-            else spawn(type, rand(-58, -52), Math.max(-44, Math.min(44, LANES[(lane + i) % LANES.length] + rand(-5, 5))));
+            else spawn(type, rand(-78, -66), Math.max(-44, Math.min(44, LANES[(lane + i) % LANES.length] + rand(-5, 5))));
           }
         }
         // multiplayer goes on for ever: clear the elves and the next, bigger wave comes
@@ -1187,7 +1215,9 @@ G.Base = (() => {
     out.roll = -camLead.x * 0.002; out.fov = 41 + busy * 2;
   }
 
-  return { commit, discard,
+  // developer auto-kill
+  function zap() { enemies.slice().forEach(e => damage(e, 1e9, 0)); }
+  return { commit, discard, zap,
     start, startCoop, gather, reinforce, show, hide, update, clear, pose, santa, hero, enemies,
     addCoins(n) { if (!save) load(); save.coins += n; store(); if (built) coins.set(save.coins); },
     draw() {

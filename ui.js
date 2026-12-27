@@ -121,7 +121,8 @@ G.UI = (() => {
     $('screenText').textContent = o.text || '';
     $('screenStats').innerHTML = o.stats || '';
     buttons = o.buttons;
-    selected = Math.max(0, buttons.findIndex(b => !(b[2] && b[2].off)));
+    const focus = buttons.findIndex(b => b[2] && b[2].focus);
+    selected = focus >= 0 ? focus : Math.max(0, buttons.findIndex(b => !(b[2] && b[2].off)));
     $('buttons').innerHTML = buttons.map((b, i) => {
       const x = b[2] || {};
       const tag = x.href ? 'a' : 'button', link = x.href ? `href="${x.href}" target="_blank" rel="noopener"` : '';   // a real link survives more embeds

@@ -209,6 +209,7 @@ G.Turret = (() => {
       lanes.forEach((x, i) => {
         const from = e.pos.clone().add(V(x, 0.7, 0)), to = () => tmpCar.copy(car.position).setY(car.position.y + 0.8);
         const o = FX.throwAt('rock', from, to, 2.2 + i * 0.35, hard ? 10 : 7, 0, lanes.length > 1 ? 14 : 20);
+        if (o) o.boss = true;
         if (o) o.trail = true;
       });
       return 0;
@@ -232,7 +233,7 @@ G.Turret = (() => {
       FX.shake(0.8); Snd.play('explosion'); FX.burst(e.pos, W.theme.flake, 30, 14, 0.4);
       for (let i = 0, n = hard ? 5 : 3; i < n; i++) {
         const from = e.pos.clone().add(V((i - (n - 1) / 2) * 3, 1, 0));
-        FX.throwAt('snow', from, onJeep, 1.8 + i * 0.25, hard ? 9 : 6, 5, 8);
+        const o = FX.throwAt('snow', from, onJeep, 1.8 + i * 0.25, hard ? 9 : 6, 5, 8); if (o) o.boss = true;
       }
     }
     return 0;
@@ -311,6 +312,8 @@ G.Turret = (() => {
     if (e.headHits < e.max * 0.09) return;
     e.headHits = 0; e.stun = skill.stun; e.stunAfter = t + skill.stun + skill.guard;
     e.move = null; e.roll = 0; e.hop = 0; e.swing = e.atk = 0; e.special = Math.max(e.special || 0, 4);
+    for (const o of FX.shots.filter(o => o.boss)) FX.popShot(o);
+    fanT = Math.max(fanT, skill.stun + 1.5); e.cool = Math.max(e.cool, 1);
     UI.banner('STUNNED!', '', 900); Snd.play('boss_roar'); FX.shake(0.4);
   }
   function reel(e, dt) {
@@ -457,6 +460,12 @@ G.Turret = (() => {
     G.Game.state.kills++;
     if (target.leader) chain(target);
   }
+  // developer auto-kill (the skill lessons still have to be played)
+  function zap() {
+    if (tut || (step && step.type === 'lesson')) return;
+    [...enemies, ...jeeps, ...ufos].forEach(e => damage(e, 1e9));
+    blocks.slice().forEach(b => hitBlock(b, 1e9));
+  }
   function hitBlock(b, amount) {
     b.hp -= amount;
     const i = blocks.indexOf(b);
@@ -511,7 +520,7 @@ G.Turret = (() => {
       fanT = (level < 2 ? 4.5 : 3) * rage * (mode === 'fly' && level <= 3 ? 1.5 : 1);
       for (const e of all) for (let i = 0, n = level >= 10 ? 5 : level < 2 ? 1 : Math.min(3, 2 + Math.floor(level / 5)); i < n; i++) {
         const from = e.pos.clone().add(V((i - (n - 1) / 2) * 2.2, 5 + Math.sin(i * 2) * 0.8, 0));
-        FX.throwAt('fire', from, onJeep, 2 + i * 0.22, 8, 2, 8);
+        const o = FX.throwAt('fire', from, onJeep, 2 + i * 0.22, 8, 2, 8); if (o) o.boss = true;
       }
     }
   }
@@ -603,8 +612,9 @@ G.Turret = (() => {
       }
       u.gap += (goal - u.gap) * Math.min(1, dt * (goal < u.goal ? 1.5 : 0.9));
       if (u.gap < TOO_CLOSE && mode !== 'fly' && Math.random() < dt * 22) FX.puff(V(u.pos.x + rand(-2.5, 2.5), u.pos.y + rand(-1, 1.5), u.pos.z + rand(-2.5, 2.5)), 0x4fc8ff, 0.8, 0.2);
-      u.pos.copy(here.pos).addScaledVector(back, u.invader ? u.gap : -u.gap).addScaledVector(right, u.lat + Math.sin(t * 0.9 + u.phase) * 6);
-      u.pos.y += u.up + Math.sin(t * 2 + u.phase) * 1.6;
+      const across = u.lat + Math.sin(t * 0.9 + u.phase) * 6;       // over the city they keep to the street, clear of the houses
+      u.pos.copy(here.pos).addScaledVector(back, u.invader ? u.gap : -u.gap).addScaledVector(right, u.invader ? Math.max(-6.5, Math.min(6.5, across * 0.6)) : across);
+      u.pos.y += Math.max(u.invader ? 4.5 : -99, u.up + Math.sin(t * 2 + u.phase) * 1.6);
       u.m.position.copy(u.pos);
       u.m.rotation.set(0, Math.atan2(camera.position.x - u.pos.x, camera.position.z - u.pos.z) + Math.sin(t * 1.3 + u.phase) * 0.35, Math.sin(t * 2.1 + u.phase) * 0.12, 'YXZ');
       if (u.invader) {                       // over the city: slow fireballs, mostly at Santa, all of them shootable
@@ -1136,7 +1146,7 @@ G.Turret = (() => {
   }
 
   return {
-    start, update, clear, park, drive, hover, pose, progress, frame, rockets, seatSanta, hop, walkTo,
+    start, update, clear, zap, park, drive, hover, pose, progress, frame, rockets, seatSanta, hop, walkTo,
     get at() { return s; },
     enemies, jeeps, ufos, blocks, gun, car, sled, pile,
     draw() {

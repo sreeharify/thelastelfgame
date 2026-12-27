@@ -192,7 +192,7 @@ G.FX = (() => {
     // a halo round it and two fading ones behind, so you can see which way it is flying
     [[0, 1], [-0.75, 0.62], [-1.4, 0.4]].forEach(([z, size], i) => { const q = o.m.children[i + 1]; q.material.color.setHex(k[1]); q.scale.setScalar(k[2] * size); q.position.z = z; });
     scene.add(o.shade);
-    o.from.copy(from); o.pos.copy(from); o.to = to; o.t = 0; o.time = time; o.dmg = dmg; o.arc = arc; o.hp = o.max = hp; o.kind = kind; o.who = null; o.trail = false; o.next = 0; o.m.scale.setScalar(1);
+    o.from.copy(from); o.pos.copy(from); o.to = to; o.t = 0; o.time = time; o.dmg = dmg; o.arc = arc; o.hp = o.max = hp; o.kind = kind; o.who = null; o.boss = false; o.trail = false; o.next = 0; o.m.scale.setScalar(1);
     o.m.position.copy(from); scene.add(o.m); shots.push(o);
     return o;
   }

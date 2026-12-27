@@ -18,6 +18,7 @@ G.Game = (() => {
     t: 0, combo: 0, comboT: 0, inv: 0, sinv: 0, paused: false, vig: 0, hitStop: 0, rush: 0, calm: 0
   };
   const region = () => G.REGIONS.find(r => r.id === g.region);
+  const tier = n => n >= 10 ? n : Math.min(n, 4);      // difficulty stops rising after Russia, until the last level
   const hard = () => g.coop ? G.Base.scale : G.scale(g.level);
   const diff = () => hard().speed;
   const quick = () => !cleared().length;                // the first delivery is a short tour of everything
@@ -298,7 +299,7 @@ G.Game = (() => {
   }
 
   function continueGame() {
-    g.score = +read('score', 0); g.kills = 0; g.bombs = C.bombStart; g.charge = 0; g.level = Math.min(G.REGIONS.length, cleared().length + 1);
+    g.score = +read('score', 0); g.kills = 0; g.bombs = C.bombStart; g.charge = 0; g.level = tier(Math.min(G.REGIONS.length, cleared().length + 1));
     travel('pole', toBase);
   }
 
@@ -319,12 +320,14 @@ G.Game = (() => {
     const own = window.Files && (window.Files.local ? r.cover + '.png' : window.Files.url(r.cover + '.png'));
     return `${own ? `url('${own}'),` : ''}url('${G.Maps.cover(r)}')`;
   };
-  const HOW_HARD = ['PIECE OF CAKE', 'EASY PEASY', 'CHILLY', 'FROSTY', 'SPICY', 'WILD', 'FIERCE', 'BRUTAL', 'NIGHTMARE', 'IMPOSSIBLE'];
+  const HOW_HARD = ['PIECE OF CAKE', 'EASY PEASY', 'CHILLY', 'FROSTY', 'FROSTY', 'FROSTY', 'FROSTY', 'FROSTY', 'FROSTY', 'IMPOSSIBLE'];
   // a fat gold star with a thick side and a shine, like a toy
   const STAR = 'M50 3 L63 32 L95 35 L71 57 L78 90 L50 73 L22 90 L29 57 L5 35 L37 32 Z';
   const bigStar = () => `<span><svg viewBox="-6 -4 112 108"><path class="side" d="${STAR}" transform="translate(0 8)"/><path class="face" d="${STAR}"/>` +
     `<path class="in" d="${STAR}" transform="translate(50 50) scale(.62) translate(-50 -50)"/><path class="shine" d="M50 12 L59 34 L50 40 L40 35 Z M17 40 L36 37 L33 47 Z"/></svg></span>`;
+  let reopenMap = null;
   function map(then) {
+    reopenMap = () => map(then);
     const done = cleared(), up = nextUp();
     g.mode = 'map'; UI.showHud(false); UI.reticle(false); In.setTracking(false); Snd.stopLoops(); Snd.music('map');
     UI.screen({
@@ -332,16 +335,15 @@ G.Game = (() => {
       title: up ? 'WHERE TO, COMMANDER?' : 'CHRISTMAS IS DONE!',
       stats: progressBar(),
       buttons: G.REGIONS.map((r, i) => {
-        const unlocked = done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
+        const unlocked = In.state.dev || done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
         const html = `<div class="cover" style="background-image:${coverOf(r)}"></div>` +
           `<span class="num">${i + 1}</span><span class="tag t${i}">${HOW_HARD[i]}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
           `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}</span>`;
-        return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
+        return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, focus: up ? r === up : i === G.REGIONS.length - 1, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
       }).concat([['🏆 QUESTS', () => quests(() => map(then)), { cls: 'mapbtn' }]])
     });
-    // start with the next country highlighted
   }
-  function pickRegion(r) { g.region = r.id; g.level = G.REGIONS.indexOf(r) + 1; }
+  function pickRegion(r) { g.region = r.id; g.level = tier(G.REGIONS.indexOf(r) + 1); }
 
   // how much road lies between you and the city
   const chaseFrom = () => Math.max(Track.marks.park + 160, Track.marks.city - 1700);      // plenty of road, so the jeep keeps rolling through every wave
@@ -398,7 +400,7 @@ G.Game = (() => {
     if (g.mode === 'result') return;
     if (g.coop) return coopOver(reason);
     g.mode = 'result'; UI.showHud(false); UI.reticle(false); In.setTracking(false); g.vig = 0; UI.vignette(0);
-    G.Quests.save(); G.Base.discard();
+    G.Quests.save(); if (stage === 'base') G.Base.discard();      // retrying a later stage keeps what you built
     Snd.stopLoops(); Snd.music('lose');
     UI.screen({
       tag: 'MISSION FAILED', title: 'TRY AGAIN', text: reason,
@@ -503,7 +505,7 @@ G.Game = (() => {
     Title.show(true, false); Snd.music('title');
     const started = read('started', '0') === '1' || cleared().length > 0;
     const stats = !canSave ? '⚠ Saving is blocked here. Open the game in its own tab.' : '';
-    const open = cleared().includes('europe');
+    const open = In.state.dev || cleared().includes('europe');
     const two = G.Touch.on ? [] : [['MULTIPLAYER', open ? coopBegin : () => UI.modal('MULTIPLAYER', 'Finish <b>Level 1 · Switzerland</b> to get it.')]];
     const about = ['ASSET PERMISSIONS & CREDITS', credits, { cls: 'minor' }];
     UI.screen({
@@ -592,9 +594,52 @@ G.Game = (() => {
     cameraGate(PROBLEMS[result]);
   }
   In.onDev = dev => {
-    UI.toast(dev ? '🛠 DEVELOPER MODE: arrows aim, SPACE bombs' : 'Developer mode off', 2600);
+    UI.toast(dev ? '🛠 DEVELOPER MODE: arrows aim, SPACE bombs, K auto-kill, F fast' : 'Developer mode off', 3200);
     if (dev) passGate();
+    devPanel(dev);
+    if (g.mode === 'map' && reopenMap) reopenMap(); else if (g.mode === 'menu') menu();
   };
+
+  // ---------- developer mode: auto-kill, double speed, jump to any level ----------
+  const cheats = { kill: false, fast: false, t: 0, stage: 'base' };
+  let panel = null;
+  function devPanel(on) {
+    if (!panel) {
+      panel = document.createElement('div'); panel.id = 'devPanel';
+      const row = items => { const d = document.createElement('div'); items.forEach(([text, id, run]) => {
+        const b = document.createElement('button'); b.textContent = text; b.dataset.id = id; b.tabIndex = -1;
+        b.onpointerdown = e => { e.preventDefault(); e.stopPropagation(); run(); paintPanel(); };
+        d.appendChild(b); }); panel.appendChild(d); };
+      row([['AUTO-KILL (K)', 'kill', () => cheats.kill = !cheats.kill], ['2X SPEED (F)', 'fast', () => cheats.fast = !cheats.fast]]);
+      row([['BASE', 'base'], ['CHASE', 'chase'], ['CITY', 'city'], ['FLY', 'fly']].map(([text, id]) => [text, id, () => cheats.stage = id]));
+      row(G.REGIONS.map((r, i) => [String(i + 1), 'L' + i, () => devJump(r)]));
+      document.body.appendChild(panel);
+    }
+    panel.style.display = on ? 'flex' : 'none';
+    paintPanel();
+  }
+  function paintPanel() {
+    panel.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.id === cheats.stage || (b.dataset.id === 'kill' && cheats.kill) || (b.dataset.id === 'fast' && cheats.fast)));
+  }
+  // straight into any stage of any level
+  function devJump(r) {
+    if (g.mode === 'story' || !worldName) return UI.toast('Let loading and the story finish first');
+    G.Audio.init(); UI.hideScreen(); atGate = false;
+    const stage = cheats.stage;
+    Cine.stop(); Snd.stopLoops(); UI.blood(false); FX.clear(); g.coop = false; hudCoop(false); g.pick = null; dead = null;
+    document.getElementById('black').classList.remove('show'); document.body.classList.remove('whiteout');
+    write('taught', '1'); pickRegion(r);
+    newWorld(stage === 'base' ? 'pole' : r.id);
+    next(stage, stage === 'chase' ? { from: chaseFrom() } : {});
+  }
+  addEventListener('keydown', e => {
+    if (!In.state.dev || e.repeat) return;
+    if (e.code === 'KeyK') cheats.kill = !cheats.kill;
+    else if (e.code === 'KeyF') cheats.fast = !cheats.fast;
+    else return;
+    if (panel) paintPanel();
+    UI.toast('Auto-kill ' + (cheats.kill ? 'ON' : 'off') + ' · 2x speed ' + (cheats.fast ? 'ON' : 'off'), 1400);
+  });
 
   function togglePause() {
     if (!playing(g.mode)) return;
@@ -611,7 +656,7 @@ G.Game = (() => {
       turret, player: g.player / C.maxHp, santa: g.santa / C.maxHp, score: g.score,
       multi: Math.min(5, 1 + Math.floor(g.combo / 25)), kills: g.kills, coins: G.Base.coins,
       bombs: g.bombs, cap: bombCap(), charge: g.charge, timer: stage.timer, hint: stage.hint,
-      label: g.coop ? 'MULTIPLAYER' : g.mode === 'rush' || g.mode === 'base' ? 'NORTH POLE' : `${region().name.toUpperCase()} · LEVEL ${g.level}`,
+      label: g.coop ? 'MULTIPLAYER' : g.mode === 'rush' || g.mode === 'base' ? 'NORTH POLE' : `${region().name.toUpperCase()} · LEVEL ${G.REGIONS.indexOf(region()) + 1}`,
       progress: turret ? G.Turret.progress() : G.Base.progress,
       step: STEPS[g.mode]
     });
@@ -639,7 +684,9 @@ G.Game = (() => {
     UI.menu();
     if (g.paused) { W.renderer.render(scene, camera); return; }
     if (g.hitStop > 0) { g.hitStop -= dt; dt *= 0.15; }
+    if (In.state.dev && cheats.fast) dt *= 2;
     g.t += dt; dollT -= dt; popT -= dt;
+    if (In.state.dev && cheats.kill && playing(g.mode) && (cheats.t -= dt) <= 0) { cheats.t = 0.25; if (isTurret(g.mode)) G.Turret.zap(); else G.Base.zap(); }
 
     const mode = g.mode;
     if (playing(mode)) {

@@ -150,7 +150,7 @@ G.Cine = (() => {
     G.Turret.clear(); G.Turret.drive(jeepS, 0, 0); G.Turret.sled.visible = false;
     let siren = 0, spawnT = 0, sip = 0, running = false;
     const CHARGE = 46;                                 // how far the jeep ploughs through them
-    let crashed = 0, packed = false;
+    let crashed = 0, packed = false;           // packed: the crowd for the road has set off from the woods
     const runFrom = onPorch(0, 1.7, 2.6), jeep = jeepSeat();
     const runMid = runFrom.clone().lerp(jeep, 0.45); runMid.y = Math.max(Track.height(runMid.x, runMid.z) + 1.9, jeep.y);
     const path = new T.CatmullRomCurve3([onPorch(0, 1.4, 0.4), runFrom, runMid, jeep]);
@@ -160,7 +160,15 @@ G.Cine = (() => {
 
     let rock = 0, snowT = 1.5;
     const circle = dt => {                             // elves pour in from every side and attack
-      if ((spawnT -= dt) <= 0 && extras.length < 34) {
+      if (!packed) {                                   // the crowd you will drive into walks out of the woods on both sides
+        packed = true;
+        for (let i = 0; i < 46; i++) {
+          const at = jeepS + 9 + Math.random() * (CHARGE - 12), side = i % 2 ? 1 : -1;
+          const from = Track.at(at + rand(-3, 3), side * rand(22, 34)).pos, to = Track.at(at, rand(-4.2, 4.2)).pos;
+          extras.push({ type: Math.random() < 0.08 ? 'brute' : Math.random() < 0.15 ? 'runner' : 'elf', pos: V(from.x, Track.height(from.x, from.z), from.z), to, yaw: 0, phase: rand(0, 6), hp: 1 });
+        }
+      }
+      if ((spawnT -= dt) <= 0 && extras.filter(e => !e.to).length < 34) {
         spawnT = 0.12;
         const a = rand(0, 6.28), r = rand(17, 34), c = jeepSeat();
         const x = c.x + Math.cos(a) * r, z = c.z + Math.sin(a) * r;
@@ -171,6 +179,11 @@ G.Cine = (() => {
       for (let i = extras.length - 1; i >= 0; i--) {
         const e = extras[i], dx = c.x - e.pos.x, dz = c.z - e.pos.z, d = Math.hypot(dx, dz) || 1, ground = Track.height(e.pos.x, e.pos.z);
         e.phase += dt * 9; e.yaw = Math.atan2(dx, dz);
+        if (e.to) {                                                      // heading for the road
+          const tx = e.to.x - e.pos.x, tz = e.to.z - e.pos.z, far = Math.hypot(tx, tz);
+          if (far > 0.3) { const step = Math.min(far, 4.6 * dt); e.pos.x += tx / far * step; e.pos.z += tz / far * step; e.pos.y = ground; e.yaw = Math.atan2(tx, tz); }
+          continue;
+        }
         if (d > 4.2) { e.pos.x += dx / d * 2.6 * dt; e.pos.z += dz / d * 2.6 * dt; e.pos.y = ground; continue; }
         e.pos.y = ground + Math.abs(Math.sin(e.phase)) * 0.9;              // leaping at the jeep
         if (rock <= 0) {                                                   // ...and being knocked off it
@@ -262,13 +275,6 @@ G.Cine = (() => {
         exit() { running = false; } },
       { time: 5.2, sub: 'HOLD ON!',
         frame(tm, k, dt, want) {
-          if (!packed) {                               // the crowd across the road ahead
-            packed = true;
-            for (let i = 0; i < 46; i++) {
-              const at = jeepS + 7 + Math.random() * (CHARGE - 10), p = Track.at(at, rand(-4.2, 4.2)).pos;
-              extras.push({ type: Math.random() < 0.08 ? 'brute' : Math.random() < 0.15 ? 'runner' : 'elf', pos: V(p.x, p.y, p.z), yaw: 0, phase: rand(0, 6), hp: 1 });
-            }
-          }
           const u = k * k * (1.6 - 0.6 * k), d = jeepS + CHARGE * u;          // pulls away, gathering speed
           G.Turret.drive(d, 14, total);
           const car = G.Turret.car.position, here = Track.at(d), ahead = Track.at(d + 14).dir;

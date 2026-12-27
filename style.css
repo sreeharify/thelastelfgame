@@ -510,3 +510,9 @@ button.hero{font-size:clamp(20px,3.4vw,34px);padding:clamp(16px,3vh,30px) clamp(
 button.hero.sel{background:linear-gradient(#ffe46a,#ff9a2e);color:#2a1400}
 @keyframes heroPop{from{transform:scale(.2);opacity:0}to{transform:scale(1);opacity:1}}
 @keyframes heroPulse{0%,100%{transform:scale(1);box-shadow:0 6px 0 #a94f00,0 0 0 0 rgba(255,170,40,.75)}50%{transform:scale(1.09);box-shadow:0 6px 0 #a94f00,0 0 0 18px rgba(255,170,40,0)}}
+
+/* developer mode panel */
+#devPanel{position:fixed;left:8px;top:104px;z-index:200;display:none;flex-direction:column;gap:4px;padding:6px;border-radius:10px;background:rgba(8,14,30,.82)}
+#devPanel div{display:flex;gap:4px}
+#devPanel button{all:unset;cursor:pointer;pointer-events:auto;font:700 11px/1 system-ui,sans-serif;color:#cfe3ff;padding:6px 8px;border-radius:6px;background:rgba(255,255,255,.1)}
+#devPanel button.on{background:#ffd24a;color:#201400}
