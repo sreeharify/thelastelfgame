@@ -19,7 +19,7 @@ G.CONFIG = {
   damageSpread: 0.2,     // each shot varies by +/- this share
   splashRadius: 2.6,
   splashShare: 0.7,      // part of the damage that neighbours receive
-  aimAssist: 0.15,
+  aimAssist: 0.065,       // how close (share of the screen) your aim must be before the gun locks on
 
   // your gun in the base
   heroRate: 13,
@@ -34,14 +34,37 @@ G.CONFIG = {
   playerSpeed: 11,
   startCoins: 20,
   cannonCost: l => 10 + 6 * l,   // price of the next level (never stops)
-  mortarCost: l => 18 + 10 * l,
+  mortarCost: l => 40 + 30 * l + 8 * l * l,
 
   faceSensitivityX: 2.5,
   faceSensitivityY: 3.3,
   aimStiffness: 6,       // higher = the turret follows your head faster
-  difficultyStep: 0.07,  // enemies get this much faster per level
-  toughness: 0.12,       // enemies get this much more health per level
-  citySpeed: 0.6         // slows the swarm at the city gate
+    citySpeed: 0.6         // slows the swarm at the city gate
+};
+
+// How hard a level is, as multiples of level 1. It compounds every level; the last one is meant to be hopeless.
+G.scale = level => {
+  const k = Math.max(0, level - 1), last = level >= 10 ? 1.7 : 1;
+  return {
+    hp: Math.pow(1.22, k) * last,                        // enemy health (x10 on level 10)
+    damage: Math.pow(1.32, k) * last,                    // what each hit takes from you
+    count: Math.pow(1.17, k) * (level >= 10 ? 1.5 : 1),  // how many come
+    speed: Math.min(1.9, Math.pow(1.065, k)) * (level >= 10 ? 1.15 : 1),
+    gap: Math.max(0.16, Math.pow(0.93, k)),              // how soon you can be hurt again
+    regen: level >= 10 ? 0 : Math.pow(0.8, k)            // healing
+  };
+};
+
+// Weather that blinds you. `fog` is its thickness: 0.05 hides things past 30 m, 0.24 hides all but the last few metres.
+// on / off are seconds; the later the level, the thicker and longer.
+G.STORMS = {
+  namerica: { name: 'BLIZZARD!',          color: 0xc4d4ec, fog: 0.058, on: 20, off: 9,  wind: 1 },
+  easia:    { name: 'PETAL GALE',         color: 0x8a5a7a, fog: 0.042, on: 12, off: 16, wind: 0.7 },
+  samerica: { name: 'JUNGLE MIST',        color: 0x8fb4a0, fog: 0.07,  on: 16, off: 13, wind: 0.2 },
+  africa:   { name: 'DUST STORM',         color: 0x9a6a3a, fog: 0.085, on: 18, off: 12, wind: 1 },
+  sasia:    { name: 'CLOUDBURST BLACKOUT', color: 0x050912, fog: 0.105, on: 19, off: 10, wind: 0.8 },
+  casia:    { name: 'MEGA SANDSTORM',     color: 0xa88a5c, fog: 0.16,  on: 21, off: 9,  wind: 1.4 },
+  oceania:  { name: 'THE LAST STORM',     color: 0xdfe6f4, fog: 0.25,  on: 28, off: 6,  wind: 1.8 }
 };
 
 // hp, speed (m/s), size, spark colour, points
@@ -59,7 +82,7 @@ G.ENEMIES = {
 G.REGIONS = [
   { id:'europe',   name:'Switzerland',        cover:'switzerland',       theme:'snow',     feature:null,        blurb:'Frozen alps. Snowmen and golems.', bombBoost:1.3, mix:{ brute:1.5, snowman:2.2, runner:0.6 }, coins:1 },
   { id:'mideast',  name:'Saudi Arabia',   cover:'saudiarabia',   theme:'desert',   feature:null,        blurb:'Desert night. Fast raiders, double coins.', mix:{ snowman:0.3, runner:2.4 }, coins:2 },
-  { id:'namerica', name:'USA', cover:'usa', theme:'metro',    feature:'blizzard',  blurb:'BLIZZARD: whiteouts hide the enemy.' },
+  { id:'namerica', name:'USA', cover:'usa', theme:'metro',    feature:'blizzard',  blurb:'BLIZZARD: long whiteouts hide the enemy.' },
   { id:'slavic',   name:'Russia',  cover:'russia',  theme:'slavic',   feature:'armor',     blurb:'ICE ARMOUR: golems and snowmen need bombs.', mix:{ brute:2.5, snowman:2 } },
   { id:'easia',    name:'Japan',     cover:'japan',     theme:'blossom',  feature:'lanterns',  blurb:'FIRE LANTERNS: shoot them to blow up crowds.', mix:{ runner:2 } },
   { id:'samerica', name:'Brazil', cover:'brazil', theme:'jungle',   feature:'pinata',    blurb:'PINATAS: burst them for bombs and health.', mix:{ runner:1.6, brute:1.4 } },

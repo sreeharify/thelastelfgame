@@ -100,6 +100,7 @@ G.Audio = (() => {
     boss_roar:  [() => { tone(110, 1.1, 'sawtooth', 0.22, -60); noise(0.9, 0.2, 300); }, 1.5, 0.6],
     boss_attack:[() => { noise(0.5, 0.22, 900); tone(200, 0.5, 'triangle', 0.18, -140); }, 0.6, 0.45],
     boss_down:  [() => { tone(220, 1.6, 'sawtooth', 0.22, -180); noise(1.2, 0.25, 600); }, 1, 0.6],
+    star:       [() => { noise(0.25, 0.3, 500); tone(660, 0.3, 'triangle', 0.2, 500); }, 0.1, 0.9],
     fireworks:  [() => { noise(0.4, 0.18, 2000); tone(900, 0.4, 'sine', 0.07, -500); }, 0.35, 0.35]
   };
   const fileOf = name => SFX[name][3] || 'sfx_' + name;

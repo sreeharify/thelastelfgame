@@ -153,7 +153,48 @@ G.Track = (() => {
   const outsideBase = p => Math.hypot(p.x, p.z) > BASE_R + 4;
 
   const snowy = () => !!W.theme.snowy;
+  // Each house gets a circle of its own. It must be clear of every stretch of road, the base, the porch,
+  // the city and every other house, and stand on ground that is nearly level.
+  let taken = [];
+  const free = (x, z, r) => taken.every(t => (t.x - x) ** 2 + (t.z - z) ** 2 > (t.r + r) ** 2);
+  function neighbourhood() {
+    taken = [];
+    const porch = at(marks.start + 4, 15).pos;
+    taken.push({ x: porch.x, z: porch.z, r: 20 });
+    const town = [];
+    for (let s = 46; s < marks.city - 120; s += 7) {
+      for (const side of [-1, 1]) {
+        if (Math.random() > 0.3) continue;
+        const w = rand(5, 7.5), d = rand(4.5, 6), h = rand(3.6, 7), r = Math.hypot(w, d) / 2 + 1.6;
+        const p = at(s, side * rand(15, 24)).pos;
+        if (Math.hypot(p.x, p.z) < BASE_R + r + 14 || clearance(p.x, p.z) < HALF + r + 2 || !free(p.x, p.z, r)) continue;
+        let low = 1e9, high = -1e9;
+        for (const [dx, dz] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) { const y = height(p.x + dx, p.z + dz); low = Math.min(low, y); high = Math.max(high, y); }
+        if (high - low > 2.6) continue;
+        const house = W.house(w, h, d), c = at(s).pos;
+        house.position.set(p.x, low - 0.15, p.z);
+        house.lookAt(c.x, low - 0.15, c.z);                      // front door to the road
+        taken.push({ x: p.x, z: p.z, r });
+        town.push({ house, at: Math.floor(s / 140) });
+      }
+    }
+    // joined a street at a time, so streets out of sight cost nothing
+    for (const block of new Set(town.map(t => t.at))) bake(town.filter(t => t.at === block).map(t => t.house));
+  }
+  function bake(houses) {
+    const town = new T.Group(); houses.forEach(h => town.add(h));
+    town.updateMatrixWorld(true);
+    const panes = [], solid = [];
+    town.traverse(o => { if (o.isMesh) (o.material === W.paneMat ? panes : solid).push(o); });
+    for (const [list, material] of [[solid, W.mergedMat], [panes, W.paneMat]]) {
+      if (!list.length) continue;
+      const bag = new T.Group();
+      for (const o of list) { const m = new T.Mesh(o.geometry, o.material); m.matrixAutoUpdate = false; m.matrix.copy(o.matrixWorld); bag.add(m); }
+      group.add(new T.Mesh(W.merge(bag), material));
+    }
+  }
   function scenery() {
+    neighbourhood();
     const trees = [[], [], [], []], rocks = [], canes = [];
     for (let s = 0; s < marks.length - 3; s += 3) {
       const inCity = s > marks.city - 90;
@@ -162,11 +203,11 @@ G.Track = (() => {
         if (snowy() && !inCity && outsideBase(e) && Math.floor(s / 3) % 2) canes.push({ pos: e, s: 3, r: -at(s).h + (side > 0 ? Math.PI : 0) });
         if (s < marks.city && Math.random() < ({ palm: 0.3, acacia: 0.25, birch: 0.45, sakura: 0.45 }[W.theme.trees] || 0.65)) {
           const p = at(s, side * rand(11, 46)).pos;
-          if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
+          if (Math.hypot(p.x, p.z) > BASE_R + 8 && clearance(p.x, p.z) > (inCity ? 24 : 10) && free(p.x, p.z, 2)) { p.y = height(p.x, p.z) - 0.5; trees[Math.random() < 0.08 ? 3 : Math.floor(rand(0, 3))].push({ pos: p, s: rand(0.7, 1.7), r: rand(0, 6) }); }
         }
         if (!inCity && Math.random() < 0.13) {
           const p = at(s, side * rand(8.6, 10)).pos;
-          if (outsideBase(p) && clearance(p.x, p.z) > 8) { p.y = height(p.x, p.z) - 0.2; rocks.push({ pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
+          if (outsideBase(p) && clearance(p.x, p.z) > 8 && free(p.x, p.z, 1.5)) { p.y = height(p.x, p.z) - 0.2; rocks.push({ pos: p, s: rand(0.6, 1.5), r: rand(0, 6) }); }
         }
       }
     }
@@ -174,7 +215,7 @@ G.Track = (() => {
     const kind = W.theme.landmark, marks_ = [], span = kind === 'torii';
     for (let s = 90, n = 0; s < marks.city - 100; s += span ? 150 : 75, n++) {
       const side = n % 2 ? 1 : -1, a = at(s), p = at(s, span ? 0 : side * rand(10.5, 13)).pos;
-      if (!outsideBase(p) || Math.hypot(p.x, p.z) < BASE_R + 14 || (!span && clearance(p.x, p.z) < 9.5)) continue;
+      if (!outsideBase(p) || Math.hypot(p.x, p.z) < BASE_R + 14 || (!span && (clearance(p.x, p.z) < 9.5 || !free(p.x, p.z, 4)))) continue;
       p.y = span ? a.pos.y : height(p.x, p.z) - 0.3;
       marks_.push({ pos: p, s: 1, r: span ? -a.h : -a.h - side * Math.PI / 2 });
     }
@@ -233,7 +274,7 @@ G.Track = (() => {
   function build() {
     if (group) {
       scene.remove(group);
-      group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.isMesh && o.geometry.attributes.position.count > 200) o.geometry.dispose(); });
+      group.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.isMesh) o.geometry.dispose(); });
     }
     generate();
     group = new T.Group(); scene.add(group);

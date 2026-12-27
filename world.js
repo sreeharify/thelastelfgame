@@ -6,15 +6,24 @@ G.World = (() => {
   T.ColorManagement.legacyMode = false;   // true-to-life colours under lighting
 
   // Full quality, unless the game really cannot keep 20 frames a second.
-  const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: true, powerPreference: 'high-performance' });
-  const sharpest = Math.min(devicePixelRatio, document.body.classList.contains('mobile') ? 1 : 1.25);
+  const phone = document.body.classList.contains('mobile');
+  // safe mode: switched on by itself after a phone showed a black picture or dropped the graphics
+  let safe = false;
+  try { safe = localStorage.getItem('sb_safe') === '1'; } catch (e) { /* storage blocked */ }
+  const goSafe = () => { try { localStorage.setItem('sb_safe', '1'); } catch (e) { /* storage blocked */ } };
+  const renderer = new T.WebGLRenderer({ canvas: document.getElementById('game'), antialias: !phone, powerPreference: 'high-performance' });
+  // phones draw at 1080p (their short side), computers at up to 1.25x
+  const sharpest = !phone ? Math.min(devicePixelRatio, 1.25)
+    : safe ? Math.min(devicePixelRatio, 1.25)
+    : Math.min(devicePixelRatio, Math.max(1, 1080 / Math.max(320, Math.min(innerWidth, innerHeight))));
   let low = 0, frames = 0, since = 0;
   renderer.setPixelRatio(sharpest);
   renderer.setSize(innerWidth, innerHeight);
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !safe;
   let lost = 0;
   renderer.domElement.addEventListener('webglcontextlost', e => {
     e.preventDefault();                                   // ask the browser to give it back
+    if (phone) goSafe();
     lost = setTimeout(() => location.reload(), 4000);      // progress is saved, so starting over is safe
   });
   renderer.domElement.addEventListener('webglcontextrestored', () => clearTimeout(lost));
@@ -31,20 +40,54 @@ G.World = (() => {
     const fps = frames / since; frames = 0; since = 0;
     if (fps >= 20 || low >= 2) return;
     low++; G.LOW = low;
-    renderer.setPixelRatio(low === 1 ? 0.7 : 0.45); renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(phone ? sharpest * (low === 1 ? 0.72 : 0.5) : low === 1 ? 0.7 : 0.45); renderer.setSize(innerWidth, innerHeight);
     moon.castShadow = false;
     flakeGeo.setDrawRange(0, low === 1 ? 600 : 250);
     G.CONFIG.swarmCity = low === 1 ? 220 : 140; G.CONFIG.swarmBase = low === 1 ? 100 : 70;
     G.UI.toast('Smoother graphics turned on');
   }
 
+  // Phones only. Straight after a frame is drawn, look at a few dots of it. Nothing in this game is pure black,
+  // so if they all are, the picture has failed: repair what can be repaired, then restart in safe mode.
+  let watch = 0, dark = 0;
+  const dot = new Uint8Array(4);
+  function check(seconds) {
+    if (!phone || document.hidden || (watch += seconds) < 1) return;
+    watch = 0;
+    const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    let light = 0;
+    for (const [x, y] of [[0.2, 0.8], [0.5, 0.5], [0.8, 0.3], [0.5, 0.9], [0.3, 0.2], [0.7, 0.7]]) {
+      gl.readPixels(Math.floor(w * x), Math.floor(h * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, dot);
+      light = Math.max(light, dot[0], dot[1], dot[2]);
+    }
+    if (light > 1) { dark = 0; return; }
+    dark++;
+    const broken = !camera.position.toArray().every(Number.isFinite) || !Number.isFinite(camera.aspect);
+    const code = 'BLACK-' + (gl.isContextLost() ? 'LOST' : broken ? 'CAM' : !w || !h ? 'SIZE' : 'GL' + gl.getError()) + ' ' + w + 'x' + h;
+    if (dark === 2) {
+      console.warn(code);
+      if (!camera.position.toArray().every(Number.isFinite)) camera.position.set(0, 20, 30);
+      resize();
+    } else if (dark === 4) {
+      if (!safe) { goSafe(); location.reload(); return; }
+      let note = document.getElementById('blackNote');
+      if (!note) { note = document.createElement('div'); note.id = 'blackNote'; note.onclick = () => location.reload(); document.body.appendChild(note); }
+      note.textContent = 'The picture stopped (' + code + '). Tap to restart, and send this code to the developer.';
+    }
+  }
+
   const scene = new T.Scene();
   scene.fog = new T.FogExp2(FOG, 0.011);
   const camera = new T.PerspectiveCamera(72, innerWidth / innerHeight, 0.1, 1500);
-  addEventListener('resize', () => {
+  // (a phone can report a size of zero for a moment while turning or going full screen: ignore that)
+  function resize() {
+    if (!innerWidth || !innerHeight) return;
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
-  });
+  }
+  addEventListener('resize', resize);
+  addEventListener('orientationchange', () => setTimeout(resize, 400));
+  document.addEventListener('fullscreenchange', () => setTimeout(resize, 400));
 
   // ---------- lights ----------
   const hemi = new T.HemisphereLight(0x9ec7ff, 0x3a4a70, 0.95); scene.add(hemi);
@@ -92,10 +135,10 @@ G.World = (() => {
   const sky = new T.Group(); scene.add(sky);
   const skyMat = new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, fog: false,
-    uniforms: { time: { value: 0 }, top: { value: new T.Color() }, low: { value: new T.Color() }, aurora: { value: 1 } },
+    uniforms: { time: { value: 0 }, murk: { value: 0 }, haze: { value: new T.Color() }, top: { value: new T.Color() }, low: { value: new T.Color() }, aurora: { value: 1 } },
     vertexShader: 'varying vec3 p; void main(){ p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
     fragmentShader: `
-      uniform float time, aurora; uniform vec3 top, low; varying vec3 p;
+      uniform float time, aurora, murk; uniform vec3 top, low, haze; varying vec3 p;
       float h(vec2 v){ return fract(sin(dot(v,vec2(12.9898,78.233)))*43758.5453); }
       float n(vec2 v){ vec2 i=floor(v), f=fract(v); f=f*f*(3.-2.*f);
         return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
@@ -116,7 +159,7 @@ G.World = (() => {
           vec3 tint=mix(vec3(.05,.95,.55), vec3(.45,.2,.95), smoothstep(base,base+.24,d.y));
           col+=tint*band*rays*n(a*3.+vec2(-time*.06,fk*3.))*.85*aurora;
         }
-        gl_FragColor=vec4(col,1.);
+        gl_FragColor=vec4(mix(col,haze,murk),1.);
       }`
   });
   const dome = new T.Mesh(new T.SphereGeometry(900, 32, 24), skyMat); dome.renderOrder = -2; sky.add(dome);
@@ -175,14 +218,24 @@ G.World = (() => {
   snowfall.frustumCulled = false; scene.add(snowfall);
 
   // ---------- regions ----------
-  let theme = G.THEMES.snow, wind = 0, storm = 0;
-  const setStorm = v => { storm = v; };
+  let theme = G.THEMES.snow, wind = 0, storm = 0, murk = 0;
+  const clearFog = new T.Color();
+  // weather swallows the sky and the mountains too
+  function setMurk(amount, color, gust) {
+    storm = amount * gust;
+    if (amount === murk && !amount) return;
+    murk = amount;
+    skyMat.uniforms.murk.value = amount;
+    skyMat.uniforms.haze.value.set(color);
+    scene.fog.color.copy(clearFog).lerp(skyMat.uniforms.haze.value, amount);
+    for (const m of sky.children) if (m !== dome) m.visible = amount < 0.35;
+  }
   function setTheme(name) {
     theme = G.THEMES[name]; wind = theme.wind;
     lit = -1;
     skyMat.uniforms.top.value.set(theme.skyTop); skyMat.uniforms.low.value.set(theme.skyLow);
     skyMat.uniforms.aurora.value = theme.aurora;
-    scene.fog.color.set(theme.fog); hemi.color.set(theme.hemiSky); hemi.groundColor.set(theme.hemiGround);
+    scene.fog.color.set(theme.fog); clearFog.set(theme.fog); hemi.color.set(theme.hemiSky); hemi.groundColor.set(theme.hemiGround);
     moon.color.set(theme.moon); snowfall.material.color.set(theme.flake);
     snowfall.material.size = theme.rain ? 0.13 : 0.18;
     ground.material.color.set(theme.ground);
@@ -211,7 +264,8 @@ G.World = (() => {
     const d = theme.day;
     tint(skyMat.uniforms.top.value, theme.skyTop, 0x3b2a6a, d.skyTop, sun, twilight);
     tint(skyMat.uniforms.low.value, theme.skyLow, 0xff8a5a, d.skyLow, sun, twilight);
-    tint(scene.fog.color, theme.fog, 0xc07a78, d.fog, sun, twilight);
+    tint(clearFog, theme.fog, 0xc07a78, d.fog, sun, twilight);
+    scene.fog.color.copy(clearFog).lerp(skyMat.uniforms.haze.value, murk);
     tint(hemi.color, theme.hemiSky, 0xffb090, 0xe8f4ff, sun, twilight);
     hemi.groundColor.set(theme.hemiGround);
     tint(moon.color, theme.moon, 0xffa060, 0xfff0d0, sun, twilight);
@@ -347,7 +401,7 @@ G.World = (() => {
     flakeGeo.attributes.position.needsUpdate = true;
   }
 
-  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, setStorm, adapt });
+  Object.assign(W, { renderer, scene, camera, ground, groundTex, update, merge, mergedMat, paneMat, pine, rock, lamp, house, mesh, mat, glow, glowTex, geo, rand, setTheme, setHour, setMurk, adapt, check });
   Object.defineProperty(W, 'theme', { get: () => theme, configurable: true });   // changes with the map
   return W;
 })();

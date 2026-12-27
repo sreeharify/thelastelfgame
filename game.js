@@ -8,7 +8,9 @@ G.Game = (() => {
 
   const read = (k, d) => { try { const v = localStorage.getItem('sb_' + k); return v == null ? d : v; } catch (e) { return d; } };
   const write = (k, v) => { try { localStorage.setItem('sb_' + k, v); } catch (e) {} };
-  const wipe = () => { try { Object.keys(localStorage).filter(k => k.startsWith('sb_')).forEach(k => localStorage.removeItem(k)); } catch (e) {} };
+  // some browsers refuse storage inside another site's frame: say so instead of losing progress silently
+  const canSave = (() => { try { localStorage.setItem('sb_probe', '1'); localStorage.removeItem('sb_probe'); return true; } catch (e) { return false; } })();
+  const wipe = () => { try { Object.keys(localStorage).filter(k => k.startsWith('sb_') && k !== 'sb_safe').forEach(k => localStorage.removeItem(k)); } catch (e) {} };
 
   const cleared = () => String(read('cleared', '')).split(',').filter(Boolean);
   const g = {
@@ -16,9 +18,10 @@ G.Game = (() => {
     t: 0, combo: 0, comboT: 0, inv: 0, sinv: 0, paused: false, vig: 0, hitStop: 0
   };
   const region = () => G.REGIONS.find(r => r.id === g.region);
-  const diff = () => 1 + (g.level - 1) * C.difficultyStep;
+  const hard = () => G.scale(g.level);
+  const diff = () => hard().speed;
   const quick = () => !cleared().length;                // the first delivery is a short tour of everything
-  const bossHp = () => quick() ? 420 : 500 + g.level * 90;
+  const bossHp = () => quick() ? 420 : Math.round(590 * hard().hp);
   const bombCap = () => C.bombCap;
   const isTurret = m => m === 'rush' || m === 'chase' || m === 'city' || m === 'fly';
   const playing = m => isTurret(m) || m === 'base';
@@ -48,8 +51,24 @@ G.Game = (() => {
     const fov = from.fov + (want.fov - from.fov) * k;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     G.Turret.gun.visible = view === 'turret' && blend > 0.75;
-    const storm = view === 'turret' ? G.Turret.storm : 0;
-    scene.fog.density = view === 'base' ? 0.0048 : view === 'menu' ? 0.006 : 0.0095 + storm * 0.028;
+  }
+
+  // blinding weather: it rolls in while you fight, stays a while, clears, and comes back
+  let stormT = 0, stormOn = false, murk = 0;
+  function weather(dt) {
+    const w = G.STORMS[g.region], fighting = isTurret(g.mode) && g.mode !== 'rush' || g.mode === 'base';
+    if (!w || !fighting) { stormOn = false; stormT = 6; }
+    else if ((stormT -= dt) <= 0) {
+      stormOn = !stormOn; stormT = stormOn ? w.on : w.off;
+      if (stormOn) { UI.banner(w.name, 'You will not see them until they are close', 2200); Snd.play('wave_start'); }
+    }
+    murk = Math.max(0, Math.min(1, murk + (stormOn ? dt / 2.5 : -dt / 1.5)));
+    const clear = view === 'base' ? 0.0048 : view === 'menu' ? 0.006 : 0.0095;
+    // the top-down camera sits far away, so the same weather has to be thinner there
+    const thick = !w || view === 'menu' ? clear : view === 'base' ? Math.min(0.05, w.fog * 0.34) : w.fog;
+    scene.fog.density = clear + (thick - clear) * murk;
+    W.setMurk(w && view !== 'menu' ? murk : 0, w ? w.color : 0, w ? w.wind : 0);
+    Swarm.sight(murk > 0.1 ? 1.5 / scene.fog.density : 1e9);
   }
 
   // ---------- worlds ----------
@@ -58,6 +77,7 @@ G.Game = (() => {
   function newWorld(name) {
     G.Turret.clear(); G.Base.hide(); FX.clear();
     worldName = name;
+    murk = 0; stormOn = false; stormT = 6;
     W.setTheme(name === 'pole' ? 'snow' : G.REGIONS.find(r => r.id === name).theme);
     Track.build();
     FX.setFloor(Track.height);
@@ -128,8 +148,9 @@ G.Game = (() => {
 
   function hurt(who, amount) {
     if (!playing(g.mode)) return;
-    if (who === 'player') { if (g.inv > 0) return; g.inv = C.hitGap; g.player -= amount; g.vig = Math.max(g.vig, 0.45); }
-    else { if (g.sinv > 0) return; g.sinv = C.hitGap; g.santa -= amount; g.vig = Math.max(g.vig, 0.3); }
+    amount *= hard().damage;
+    if (who === 'player') { if (g.inv > 0) return; g.inv = C.hitGap * hard().gap; g.player -= amount; g.vig = Math.max(g.vig, 0.45); }
+    else { if (g.sinv > 0) return; g.sinv = C.hitGap * hard().gap; g.santa -= amount; g.vig = Math.max(g.vig, 0.3); }
     Snd.play('hurt');
     FX.shake(0.07);
     if (g.mode === 'rush') { g.player = Math.max(30, g.player); g.santa = Math.max(30, g.santa); }   // learning: no dying
@@ -237,6 +258,10 @@ G.Game = (() => {
     UI.screen({ tag: G.Quests.count() + ' / ' + G.Quests.total + ' COMPLETE', title: 'QUESTS', stats: G.Quests.html(), buttons: [['BACK', back]] });
     document.querySelector('.card').classList.add('wide');
   }
+  const coverOf = r => {
+    const own = window.Files && (window.Files.local ? r.cover + '.png' : window.Files.url(r.cover + '.png'));
+    return `${own ? `url('${own}'),` : ''}url('${G.Maps.cover(r)}')`;
+  };
   function map(then) {
     const done = cleared(), up = nextUp();
     g.mode = 'map'; UI.showHud(false); UI.reticle(false); In.setTracking(false); Snd.stopLoops(); Snd.music('map');
@@ -246,8 +271,7 @@ G.Game = (() => {
       stats: progressBar(),
       buttons: G.REGIONS.map((r, i) => {
         const unlocked = done.includes(r.id) || r === up, stars = +read('stars_' + r.id, 0);
-        const own = window.Files && (window.Files.local ? r.cover + '.png' : window.Files.url(r.cover + '.png'));
-        const html = `<div class="cover" style="background-image:${own ? `url('${own}'),` : ''}url('${G.Maps.cover(r)}')"></div>` +
+        const html = `<div class="cover" style="background-image:${coverOf(r)}"></div>` +
           `<span class="num">${i + 1}</span>${unlocked ? '' : '<span class="lock">🔒</span>'}${r === up ? '<span class="new">NEXT</span>' : ''}` +
           `<span class="label"><span class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</span>${r.name}${unlocked ? `<small>${r.blurb}</small>` : ''}</span>`;
         return [html, () => { pickRegion(r); UI.hideScreen(); then(); }, { off: !unlocked, cls: 'level' + (unlocked ? '' : ' off') + (r === up ? ' up' : '') }];
@@ -283,25 +307,27 @@ G.Game = (() => {
     G.Quests.best('levels', done.length); G.Quests.best('stars', starCount());
     G.Quests.best('perfect', G.REGIONS.filter(r => +read('stars_' + r.id, 0) === 3).length);
     g.mode = 'result'; UI.showHud(false); In.setTracking(false); Snd.stopLoops(); Snd.music('win');
-    showResult(stars, bonus, first, G.Quests.news());
+    showResult(stars, bonus, first, G.Quests.news(), true);
   }
-  function showResult(stars, bonus, first, news) {
+  function showResult(stars, bonus, first, news, fresh = false) {
     g.mode = 'result';
     const up = nextUp(), finished = !up && first;
     const reward = () => { g.bombs = C.bombStart; g.charge = 0; };
-    const buttons = [];
-    if (up) buttons.push(['NEXT LEVEL ▶ ' + up.name.toUpperCase(), () => { reward(); g.pick = up.id; next('base'); }]);
-    buttons.push([finished ? 'KEEP PLAYING ▶' : 'BACK TO BASE', () => { reward(); g.pick = null; next('base'); }]);
+    const buttons = [up
+      ? ['CONTINUE ▶ ' + up.name.toUpperCase(), () => { reward(); pickRegion(up); next('base'); }]
+      : ['KEEP PLAYING ▶', () => { reward(); g.pick = null; next('base'); }]];
     buttons.push(['🏆 QUESTS', () => quests(() => showResult(stars, bonus, first, news))], ['MENU', menu]);
     UI.screen({
       tag: finished ? 'ALL 10 COUNTRIES DELIVERED' : region().name.toUpperCase() + ' · DELIVERED',
       title: finished ? '🎄 YOU SAVED CHRISTMAS 🎄' : 'MERRY CHRISTMAS!',
       text: finished ? 'The last elf did it. Keep playing: collect every star and finish every quest.' : up ? up.name + ' is now open. ' + up.blurb : 'Delivered again.',
-      stats: `<div class="stars">${'★'.repeat(stars)}${'☆'.repeat(3 - stars)}</div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
+      stats: `<div class="bigstars"><span>★</span><span>★</span><span>★</span></div>Health bonus +${bonus} · Elves ${g.kills} · Score <b>${Math.floor(g.score)}</b>` +
         news.map(q => `<div class="reward">🏆 ${q.name}: ${q.gift}</div>`).join('') + progressBar(),
       buttons
     });
     document.querySelector('.card').classList.add('wide');
+    if (fresh) UI.award(stars, first && up ? { name: up.name, blurb: up.blurb, image: coverOf(up) } : null);
+    else UI.award(stars, null, true);
   }
 
   function gameOver(reason, stage) {
@@ -342,8 +368,9 @@ G.Game = (() => {
     g.mode = 'menu'; g.paused = false; UI.showHud(false); UI.reticle(false); g.vig = 0; UI.vignette(0);
     In.setTracking(false); view = 'menu';
     Title.show(true, false); Snd.music('title');
-    const started = read('started', '0') === '1';
-    const stats = started ? `Delivered ${cleared().length} / ${G.REGIONS.length} · Best ${read('best', 0)}` : '';
+    const started = read('started', '0') === '1' || cleared().length > 0;
+    const stats = !canSave ? '⚠ This browser is blocking saves inside this page. Open the game in its own tab to keep your progress.'
+      : started ? `Progress saved ✓ · Delivered ${cleared().length} / ${G.REGIONS.length} · Best ${read('best', 0)}` : '';
     UI.screen({
       art: true, credits: true, stats,
       buttons: started
@@ -382,13 +409,19 @@ G.Game = (() => {
     });
   }
   const passGate = () => { if (!atGate) return; atGate = false; title(); };
+  let tries = 0;
   async function askCamera() {
+    const again = tries++ > 0, framed = window.self !== window.top;
     if (!G.Touch.on) cameraGate();
     atGate = true; g.mode = 'boot';
+    // inside a frame the request can simply hang with no prompt at all
+    const slow = framed && again && setTimeout(() => { if (atGate) cameraGate('Still waiting for the camera. Open the game in its own tab.'); }, 8000);
     const result = await In.request();
+    clearTimeout(slow);
     if (!atGate) return;                       // developer mode already went past
-    if (result === 'ok') passGate();
-    else cameraGate(PROBLEMS[result]);
+    if (result === 'ok') return passGate();
+    cameraGate(PROBLEMS[result]);
+    if (framed && again) window.open(location.href, '_blank');   // if the browser blocks this, the button is there
   }
   In.onDev = dev => {
     UI.toast(dev ? '🛠 DEVELOPER MODE: arrows aim, SPACE bombs' : 'Developer mode off', 2600);
@@ -446,7 +479,7 @@ G.Game = (() => {
       if ((g.comboT -= dt) <= 0) g.combo = 0;
     }
     if (isTurret(mode)) {
-      g.player = Math.min(C.maxHp, g.player + C.regen * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * dt);
+      g.player = Math.min(C.maxHp, g.player + C.regen * hard().regen * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * hard().regen * dt);
       chargeBomb(dt / C.bombSeconds);
       G.Turret.update(dt);
       if (g.mode === mode && G.Turret.done) {
@@ -468,6 +501,7 @@ G.Game = (() => {
     } else if (mode === 'death') updateDeath(dt);
 
     if (playing(g.mode)) hud();
+    weather(dt);
     FX.update(dt);
     g.vig = Math.max(0, g.vig - dt * 1.6);
     if (g.mode !== 'cine') UI.vignette(g.vig);
@@ -481,6 +515,7 @@ G.Game = (() => {
     camera.position.x += ox; camera.position.y += oy;
     W.renderer.render(scene, camera);
     camera.position.x -= ox; camera.position.y -= oy;
+    W.check(real);
   }
 
   addEventListener('contextmenu', e => e.preventDefault());
@@ -496,5 +531,5 @@ G.Game = (() => {
     headphones();
   }
 
-  return { start, state: g, diff, region, quick, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
+  return { start, state: g, diff, hard, region, quick, get sight() { return murk > 0.1 ? 1.6 / scene.fog.density : 1e9; }, bossHp, bossWave, addScore, number, death, hurt, breach, next, map, levelComplete };
 })();

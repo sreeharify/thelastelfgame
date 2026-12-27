@@ -32,7 +32,7 @@ G.Base = (() => {
     const stem = new T.Mesh(new T.BoxGeometry(0.7, 1.6, 0.7), m); stem.position.y = 1.7; marker.add(stem);
     W.glow(0x55ffb0, 6, marker); }
 
-  let aiming = false, heroKick = 0;
+  let aiming = false, heroKick = 0, idle = 0;
   let phase = 'idle', wave = 0, waves = 3, queued = 0, spawnT = 0, restT = 0, fireT = 0, payT = 0, save, ai, tut = null, loaded = 0, warned = 0;
 
   function load() {
@@ -100,7 +100,7 @@ G.Base = (() => {
     p.tex.needsUpdate = true;
     if (p.level !== d.level) {
       p.level = d.level;
-      if (p.model) env.remove(p.model);
+      if (p.model) { env.remove(p.model); p.model.traverse(o => o.isMesh && o.geometry.dispose()); }
       p.model = d.level ? KINDS[p.kind].make(d.level) : null;
       if (p.model) { p.model.position.set(p.x, 0, p.z); env.add(p.model); }
     }
@@ -260,8 +260,7 @@ G.Base = (() => {
   // ---------- waves ----------
   function startWave() {
     wave++;
-    const level = G.Game.state.level;
-    queued = tut ? 6 : G.Game.quick() ? 8 + wave * 5 : 10 + wave * 5 + level * 2;
+    queued = tut ? 6 : G.Game.quick() ? 8 + wave * 5 : Math.round((12 + wave * 5) * G.Game.hard().count);
     spawnT = 0;
     for (let i = 0; i < 2; i++) addGift();
     UI.banner('WAVE ' + wave + ' / ' + waves, 'They are coming out of the woods', 2200); Snd.play('wave_start');
@@ -274,8 +273,8 @@ G.Base = (() => {
   }
   function spawn(type, x, z) {
     const g = G.Game.state, d = G.ENEMIES[type];
-    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * (1 + (g.level - 1) * C.toughness);
-    enemies.push({ type, d, pos: V(x, 0, z), hp, max: hp, speed: d.speed * Math.min(1.4, G.Game.diff()) * (tut ? 0.65 : 0.85), phase: rand(0, 6), yaw: 0, side: Math.random() < 0.5 ? 1 : -1, cool: 0, lunge: 0 });
+    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * G.Game.hard().hp;
+    enemies.push({ type, d, pos: V(x, 0, z), hp, max: hp, speed: d.speed * G.Game.diff() * (tut ? 0.65 : 0.85), phase: rand(0, 6), yaw: 0, side: Math.random() < 0.5 ? 1 : -1, cool: 0, lunge: 0 });
   }
 
   function damage(e, n) {
@@ -384,7 +383,7 @@ G.Base = (() => {
       if (!near) continue;
       if (!mortar) p.model.userData.head.rotation.y = Math.atan2(near.pos.x - at.x, near.pos.z - at.z);
       if (p.cool > 0) continue;
-      p.cool = mortar ? 2.4 : 1.0;
+      p.cool = mortar ? 3.6 : 1.0;
       const list = enemies.filter(e => e.pos.distanceTo(at) < range).sort((a, b) => a.pos.distanceToSquared(at) - b.pos.distanceToSquared(at));
       const shots = Math.min(lv, 24), power = lv / shots;          // one shot per barrel
       for (let i = 0; i < shots; i++) {
@@ -408,7 +407,7 @@ G.Base = (() => {
       if (s.t < 1) continue;
       scene.remove(s.m); shells.splice(i, 1);
       FX.explosion(s.to, 0.45); Snd.play('explosion', 0.4);
-      splash(s.to, 3.8, 26 * s.power);
+      splash(s.to, 2.8, 12 * s.power);
     }
   }
 
@@ -424,6 +423,29 @@ G.Base = (() => {
       if ((d < 3.5 || off < 2.2) && d < best) { best = d; worst = e; }
     }
     return worst;
+  }
+  function updateBoarding(dt) {
+    const t = G.Game.state.t, b = ai.board, spot = V(SLED.x + 2.3, 0, SLED.z + 1);
+    b.t += dt;
+    if (!b.hop) {
+      const d = santa.position.distanceTo(spot);
+      if (d > 0.5 && b.t < 9) {
+        const w = steer(santa.position, spot, b.field), v = Math.min(5.5, d / dt);
+        santa.position.x += w.x * v * dt; santa.position.z += w.z * v * dt;
+        santa.rotation.y = turn(santa.rotation.y, Math.atan2(w.x, w.z), dt * 9);
+        ai.walk += dt * v * 2;
+        M.animSanta(santa, { walk: ai.walk }, t);
+        return;
+      }
+      b.hop = { t: 0, from: santa.position.clone(), quat: santa.quaternion.clone() };
+    }
+    const h = b.hop; h.t = Math.min(1, h.t + dt / 0.9);
+    G.Turret.seatSanta();                              // where and how he ends up
+    const k = h.t * h.t * (3 - 2 * h.t), seat = santa.position.clone(), turnTo = santa.quaternion.clone();
+    santa.position.lerpVectors(h.from, seat, k).y += Math.sin(k * Math.PI) * 1.6;
+    santa.quaternion.slerpQuaternions(h.quat, turnTo, k);
+    M.animSanta(santa, { bend: Math.sin(k * Math.PI) * 0.6 }, t);
+    if (h.t >= 1) { b.seated = true; Snd.play('santa_hoho'); }
   }
   function updateSanta(dt) {
     const t = G.Game.state.t, u = santa.userData;
@@ -605,7 +627,9 @@ G.Base = (() => {
     hero.rotation.y = turn(hero.rotation.y, faceTo, dt * 10);
     const onTarget = aiming && Math.abs(Math.atan2(Math.sin(faceTo - hero.rotation.y), Math.cos(faceTo - hero.rotation.y))) < 0.3;
     heroKick = Math.max(0, heroKick - dt * 12);
-    M.holdGun(hero, heroKick);
+    idle = moving || foe || heroKick ? 0 : idle + dt;
+    if (idle > 3) { M.emote(hero, dt); hero.position.y = hero.userData.bounce || 0; }
+    else M.holdGun(hero, heroKick);
 
     if (phase === 'defend') {
       if (tut) updateTutorial(dt);
@@ -613,7 +637,7 @@ G.Base = (() => {
       else {
         if (queued > 0 && (spawnT -= dt) <= 0 && enemies.length < C.swarmBase) {
           const n = Math.min(queued, Math.floor(rand(3, 7))), z = rand(-24, 24);
-          spawnT = tut ? 2.5 : 1.1 / Math.min(1.5, G.Game.diff()); queued -= n;
+          spawnT = tut ? 2.5 : 1.1 / G.Game.hard().count; queued -= n;
           const mix = G.Game.region().mix || {};
           for (let i = 0; i < n; i++) {
             const r = Math.random(), type = tut ? 'elf' : r < 0.02 * (mix.brute || 1) * wave / 2 ? 'brute' : r < 0.14 ? 'runner' : r < 0.2 ? 'snowman' : 'elf';
@@ -625,7 +649,8 @@ G.Base = (() => {
           G.Game.addScore(1000);
           if (wave >= waves) {
             phase = 'board'; store();
-            santa.visible = false; line.visible = false;
+            line.visible = false; ai.board = { t: 0, field: null };
+            refreshBlockers(); ai.board.field = field(V(SLED.x + 2.3, 0, SLED.z + 1));
             marker.position.set(SLED.x, 6, SLED.z); scene.add(marker);
             UI.banner('PRESENTS LOADED!', "Go to Santa's sledge", 3600); Snd.play('wave_clear');
           } else { restT = 3; UI.banner('WAVE CLEARED!', 'Spend your coins', 2200); Snd.play('wave_clear'); }
@@ -644,15 +669,15 @@ G.Base = (() => {
       updateEnemies(dt);
       crowd();
       updateDefences(dt);
-      g.player = Math.min(C.maxHp, g.player + C.regen * 0.6 * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * 0.6 * dt);
+      g.player = Math.min(C.maxHp, g.player + C.regen * G.Game.hard().regen * 0.6 * dt); g.santa = Math.min(C.maxHp, g.santa + C.regen * G.Game.hard().regen * 0.6 * dt);
     } else if (phase === 'board') {
       Snd.loop('gun', false);
       marker.position.y = 6 + Math.sin(g.t * 5) * 0.8; marker.rotation.y += dt * 2;
       pathLine(hero.position, V(SLED.x + 3, 0, SLED.z), 0x55ffb0);
       line.material.opacity = 0.75;
-      G.Turret.seatSanta();
+      if (ai.board.seated) G.Turret.seatSanta(); else updateBoarding(dt);
       updateDefences(dt);                       // shells already in the air still land
-      if (hero.position.distanceTo(V(SLED.x + 3, 0, SLED.z)) < 3.5) { phase = 'go'; Snd.loop('run', false); }
+      if (ai.board.seated && hero.position.distanceTo(V(SLED.x + 3, 0, SLED.z)) < 3.5) { phase = 'go'; Snd.loop('run', false); }
     }
     if (phase !== 'board') line.material.opacity = 0.35;
     updateCoins(dt);

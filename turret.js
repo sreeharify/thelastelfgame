@@ -14,7 +14,7 @@ G.Turret = (() => {
 
   let mode = 'idle', s = 0, speed = 0, alt = 0, turn = 0, phi = 0, phiGoal = 0, fireT = 0, done = false, settle = 0;
   let steps = [], index = 0, step = null, stepT = 0, spawnT = 0, barS = 0, lookAtBar = 0, pause = 0, tut = null;
-  let extraT = 0, storm = 0, phiV = 0, kick = 0, heading = null, climb = 0, bob = 0;
+  let extraT = 0, phiV = 0, kick = 0, heading = null, climb = 0, bob = 0;
   let curve = null, curveLen = 1, fp = 0, lastBomb = 0, hitsTaken = 0, clearT = 0, lastToast = 0, sledLift = 0, parked = false;
 
   const santa = () => G.Base.santa;
@@ -77,7 +77,6 @@ G.Turret = (() => {
     mode = 'idle'; parked = false; speed = 0;
     rockets(false);
     Snd.loop('gun', false);
-    W.setStorm(0); storm = 0;
     alt = 0; turn = 0;
   }
   function rockets(on) { car.userData.wheels.forEach(w => { w.flame.visible = on; }); }
@@ -103,18 +102,18 @@ G.Turret = (() => {
     car.userData.wheel.rotation.z = 0;
     if (mode === 'fly') { flightPath(); rockets(true); car.userData.wheels.forEach(w => w.wheel.rotation.z = w.s * Math.PI / 2); }
 
-    const rear = (n, boss) => ({ type: 'rear', n, boss }), quick = G.Game.quick(), extra = Math.floor(level / 3);
+    const many = G.Game.hard().count, rear = (n, boss) => ({ type: 'rear', n: Math.round(n * (1 + (many - 1) * 0.5)), boss }), quick = G.Game.quick(), extra = Math.floor(level / 3);
     if (mode === 'rush') steps = [{ type: 'front', tutorial: opts.tutorial }, rear(2)];
     else if (mode === 'chase') {                 // waves first, a barricade only after they are gone
       // the first run is short and shows everything, Grimdall included
       steps = quick ? [rear(2), { type: 'front' }, rear(1, true)]
         : [rear(2 + extra), { type: 'front' }, rear(2 + extra)].concat(level >= 6 ? [{ type: 'front' }, rear(3 + extra)] : []);
     } else if (mode === 'city') {
-      steps = (quick ? [28, 36] : [45, 65, 85]).map((n, i) => ({ type: 'swarm', n: Math.round(n * (1 + (level - 1) * 0.1)), boss: quick && i === 1, showAll: quick && i === 0 }));
-    } else steps = (quick ? [4] : [3, 4, 5]).map(n => ({ type: 'ufo', n: n + extra }));
+      steps = (quick ? [28, 36] : [45, 65, 85]).map((n, i) => ({ type: 'swarm', n: Math.round(n * many), boss: quick && i === 1, showAll: quick && i === 0 }));
+    } else steps = (quick ? [4] : [3, 4, 5]).map(n => ({ type: 'ufo', n: Math.round((n + extra) * (1 + (many - 1) * 0.4)) }));
     if (feature() === 'twins') for (const type of ['rear', 'swarm']) { const last = steps.filter(x => x.type === type).pop(); if (last) last.boss = true; }
     lanterns.forEach(o => scene.remove(o.m)); lanterns.length = 0;
-    extraT = 4; storm = 0;
+    extraT = 4;
 
     phi = phiGoal = mode === 'rush' ? 0 : Math.PI; phiV = 0; heading = null;
     if (opts.speed) speed = opts.speed;
@@ -206,7 +205,7 @@ G.Turret = (() => {
   }
 
   function buildBarricade(at, tutorial) {
-    const level = G.Game.state.level, hp = tutorial ? 150 : 200 + level * 30;
+    const hp = tutorial ? 150 : Math.round(230 * G.Game.hard().hp);
     for (let i = -2; i <= 2; i++) {
       const p = Track.at(at, i * 2.5), m = M.barricade();
       m.position.copy(p.pos); m.rotation.y = -p.h; scene.add(m);
@@ -226,13 +225,13 @@ G.Turret = (() => {
   function place(e) { const p = Track.at(e.s, e.lat); e.pos.copy(p.pos); }
   function spawn(type, at, lat, closing) {
     const d = G.ENEMIES[type], level = G.Game.state.level;
-    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * (1 + (level - 1) * C.toughness);
+    const hp = type === 'grimdall' ? G.Game.bossHp() : d.hp * G.Game.hard().hp;
     const e = { type, d, s: at, lat, closing, hp, max: hp, phase: rand(0, 6), yaw: 0, pos: V() };
     place(e); enemies.push(e);
     return e;
   }
   function addJeep(at, lat, blocker) {
-    const level = G.Game.state.level, m = M.raider(), hp = 190 + level * 30;
+    const m = M.raider(), hp = Math.round(220 * G.Game.hard().hp);
     scene.add(m);
     const j = { m, s: at, lat, blocker, hp, max: hp, pos: V(), gap: rand(12, 28), cool: rand(1.5, 3.5), burst: 0, phase: rand(0, 6), riders: [-0.6, 0.6].map(x => ({ type: 'elf', x, pos: V(), yaw: 0, phase: rand(0, 6) })) };
     jeeps.push(j);
@@ -250,7 +249,7 @@ G.Turret = (() => {
     }
   }
   function addUfo() {
-    const level = G.Game.state.level, m = M.ufo(), hp = 100 + level * 22;
+    const m = M.ufo(), hp = Math.round(122 * G.Game.hard().hp);
     scene.add(m);
     ufos.push({ m, hp, max: hp, pos: V(), gap: 90, goal: rand(20, 40), lat: rand(-16, 16), up: rand(-3, 9), cool: rand(2, 4), phase: rand(0, 6) });
   }
@@ -304,7 +303,7 @@ G.Turret = (() => {
         e.s += e.closing * dt;
         e.lat += Math.sin(t + e.phase) * dt * 0.7;
         const gap = s - e.s;
-        if (gap < 20) e.lat -= e.lat * dt * 0.6;          // they squeeze into the gate
+        if (gap < 20 && Math.abs(e.lat) > 6.5) e.lat -= (e.lat - Math.sign(e.lat) * 6.5) * dt * 0.8;   // the gate is narrower than the road
         e.lat = Math.max(-11, Math.min(11, e.lat));
         e.phase += dt * e.closing * 2.6;
         if (gap < 3.8) {
@@ -338,7 +337,7 @@ G.Turret = (() => {
         if (j.burst <= 0) j.burst = 4;
         j.cool = --j.burst > 0 ? 0.11 : rand(1.6, 3.2);
         const from = tmp.set(0, 2.3, 1.9).applyQuaternion(j.m.quaternion).add(j.pos).clone();
-        const hit = Math.random() < 0.2;
+        const hit = Math.random() < Math.min(0.55, 0.2 * G.Game.hard().count);
         const to = car.position.clone().add(V(rand(-1, 1) * (hit ? 0.4 : 3), rand(1, 2.4), rand(-1, 1) * (hit ? 0.4 : 3)));
         FX.tracer(from, to, 0xff4030, 0.07, 0.09); FX.puff(from, 0xff5020, 0.9, 0.08);
         Snd.play('enemy_gun');
@@ -403,11 +402,7 @@ G.Turret = (() => {
     const f = feature(), t = G.Game.state.t, type = step && step.type;
     const fighting = !tut && settle <= 0 && (type === 'rear' || type === 'swarm' || type === 'ufo');
     extraT -= dt;
-    if (f === 'blizzard') {
-      if (fighting && extraT <= 0) { extraT = 13; storm = 5; UI.banner('BLIZZARD!', 'Wait for them to come close', 1800); Snd.play('wave_start'); }
-      storm = Math.max(0, storm - dt);
-      W.setStorm(Math.min(1, storm, (5 - storm) * 1.5));
-    } else if (fighting && extraT <= 0) {
+    if (f !== 'blizzard' && fighting && extraT <= 0) {
       if (f === 'lanterns' && mode !== 'fly') { extraT = 3.5; addProp('lantern'); }
       else if (f === 'pinata') { extraT = 9; addProp('pinata'); }
       else if (f === 'stampede' && mode !== 'fly') {
@@ -501,10 +496,10 @@ G.Turret = (() => {
   }
   // no lock: take whatever is nearest to where you are looking
   function nearSight() {
-    let best = null, score = 0.8;
+    let best = null, score = 0.3;
     for (const list of [enemies, jeeps, ufos, blocks]) for (const o of list) {
       const p = mid(o, V()).project(camera);
-      if (p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05) continue;
+      if (p.z > 1 || Math.abs(p.x) > 1.05 || Math.abs(p.y) > 1.05 || mid(o, V()).distanceTo(camera.position) > G.Game.sight) continue;
       const d = Math.hypot(p.x - ndc.x, (p.y - ndc.y) / camera.aspect);
       if (d < score) { score = d; best = o; }
     }
@@ -523,11 +518,12 @@ G.Turret = (() => {
     const consider = (target, radius) => {
       mid(target, proj);
       const point = proj.clone();
-      const onTarget = ray.ray.distanceSqToPoint(point) < radius * radius;
+      if (point.distanceTo(camera.position) > G.Game.sight) return;        // hidden by the weather
+      const onTarget = ray.ray.distanceSqToPoint(point) < radius * radius * 0.36;
       proj.project(camera);
       if (proj.z > 1) return;
       const d = Math.hypot((proj.x - ndc.x) * camera.aspect, proj.y - ndc.y) / camera.aspect;
-      const score = onTarget ? d * 0.3 : d;
+      const score = onTarget ? d * 0.5 : d;
       if (score < best) { best = score; lock = { target, point }; }
     };
     if (ready) {
@@ -633,11 +629,11 @@ G.Turret = (() => {
       }
     } else if (mode === 'city' && type === 'swarm') {
       if (step.left > 0 && settle <= 0) {
-        spawnT += dt * Math.min(11, 5 + index * 2) * Math.min(1.4, G.Game.diff());
+        spawnT += dt * Math.min(22, (5 + index * 2) * G.Game.hard().count);
         while (spawnT >= 1 && step.left > 0) {
           spawnT--; if (enemies.length >= C.swarmCity) break;
           const kind = pickType(), d = G.ENEMIES[kind]; step.left--;
-          spawn(kind, s - rand(46, 62), rand(-11, 11), d.speed * rand(0.85, 1.15) * C.citySpeed * Math.min(1.3, G.Game.diff()));
+          spawn(kind, s - rand(46, 62), rand(-11, 11), d.speed * rand(0.85, 1.15) * C.citySpeed * G.Game.diff());
         }
       }
       if (!step.left && !enemies.length && !ufos.length) endStep();
@@ -726,7 +722,6 @@ G.Turret = (() => {
     },
     stopSounds() { Snd.loop('gun', false); },
     get done() { return done; },
-    get storm() { return Math.max(0, Math.min(1, storm, (5 - storm) * 1.5)); },
     get boss() {
       const all = enemies.filter(e => e.type === 'grimdall');
       return all.length ? all.reduce((n, e) => n + e.hp, 0) / all.reduce((n, e) => n + e.max, 0) : null;

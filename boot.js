@@ -40,6 +40,25 @@
     }
     return false;
   }
+  // phones have little memory: a picture bigger than it can ever be shown is redrawn smaller, one at a time
+  async function shrink(name, side) {
+    if (!store[name]) return;
+    try {
+      const img = new Image();
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = store[name]; });
+      const k = side / Math.max(img.naturalWidth, img.naturalHeight);
+      if (k >= 1) return;
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const small = await new Promise(ok => c.toBlob(ok, 'image/jpeg', 0.88));
+      img.src = ''; c.width = c.height = 0;
+      if (!small) return;
+      URL.revokeObjectURL(store[name]);
+      store[name] = URL.createObjectURL(small);
+    } catch (e) { console.warn(name, e); }
+  }
+
   // several at a time
   async function together(list, size, work) {
     let next = 0;
@@ -47,7 +66,7 @@
   }
 
   const SCRIPTS = ['https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js',
-    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=10')];
+    ...['config', 'gunloop', 'audio', 'input', 'ui', 'quests', 'world', 'assets', 'elf', 'meshes', 'models', 'maps', 'effects', 'swarm', 'track', 'turret', 'base', 'title', 'cine', 'touch', 'game'].map(n => n + '.js?v=11')];
 
   // ---- what the loading screen shows ----
   const bar = share => {
@@ -139,6 +158,10 @@
         if (!ok) missing++;
         done++; bar(0.84 + done / wanted.length * 0.14); tell();
       });
+    }
+    if (MOBILE) {
+      const covers = window.G.REGIONS.map(r => r.cover + '.png');
+      for (const n of images) await limit(shrink(n, covers.includes(n) ? 640 : 1600), 8000);
     }
     // unpack the pictures and open the sounds now, not in the middle of the game
     show(0.98, 'Getting them ready…');

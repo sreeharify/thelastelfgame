@@ -38,12 +38,14 @@ G.Swarm = (() => {
   const bars = instanced(barGeo, barMat, BARS);
 
   function bar(x, y, z, width, share) {
-    if (bars.count >= BARS) return;
+    if (bars.count >= BARS || (seeing < 1e8 && Math.hypot(x - eye.x, y - eye.y, z - eye.z) > seeing)) return;
     root.compose(pos.set(x, y, z), still, scale.set(width, Math.max(0.13, width * 0.11), 1));
     bars.setMatrixAt(bars.count, root);
     hp.array[bars.count++] = Math.max(0, share);
   }
 
+  let seeing = 1e9;                       // health bars must not give enemies away in a storm
+  const sight = d => { seeing = d; };
   function begin() {
     for (const k in kinds) for (const m of kinds[k].near.concat(kinds[k].far, kinds[k].atk)) m.count = 0;
     bars.count = 0;
@@ -63,7 +65,7 @@ G.Swarm = (() => {
     root.compose(pos.copy(e.pos), q.setFromAxisAngle(up, e.yaw), scale.setScalar(s));
     m.setMatrixAt(m.count++, root);
     const big = e.type === 'grimdall' || e.type === 'brute';
-    if (e.max && e.type !== 'grimdall' && (big || dist < 60)) bar(e.pos.x, e.pos.y + s * 2.55, e.pos.z, e.type === 'brute' ? 2.8 : 0.9 * s, e.hp / e.max);
+    if (e.max && e.type !== 'grimdall' && dist < seeing && (big || dist < 60)) bar(e.pos.x, e.pos.y + s * 2.55, e.pos.z, e.type === 'brute' ? 2.8 : 0.9 * s, e.hp / e.max);
   }
   const send = (m, per) => {
     m.visible = m.count > 0;
@@ -76,5 +78,5 @@ G.Swarm = (() => {
     send(bars, 16);
     hp.updateRange.count = Math.max(1, bars.count); hp.needsUpdate = true;
   }
-  return { begin, add, end, bar };
+  return { begin, add, end, bar, sight };
 })();

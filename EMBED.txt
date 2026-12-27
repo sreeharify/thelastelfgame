@@ -1,5 +1,9 @@
 PUTTING THE GAME INSIDE ANOTHER PAGE
 
+0. ALWAYS give the address with  https://  , never  http://
+   An https page is not allowed to load an http frame (the "Mixed Content ... blocked" error).
+   Wherever you typed the game address on the jam site or launcher, change it to https://
+
 1. Upload the file called  _headers  together with the game to Cloudflare Pages.
    It lets any site frame the game and read its files (no CORS blocking).
 
@@ -10,7 +14,7 @@ PUTTING THE GAME INSIDE ANOTHER PAGE
    <iframe src="https://YOUR-LAUNCHER" allow="camera *; fullscreen *; autoplay *" allowfullscreen></iframe>
 
    Inside your launcher (frame around the game):
-   <iframe src="https://YOUR-GAME.pages.dev" allow="camera *; fullscreen *; autoplay *" allowfullscreen></iframe>
+   <iframe src="https://thelastelf.yoq.workers.dev/" allow="camera *; fullscreen *; autoplay *" allowfullscreen></iframe>
 
    If you frame the game directly on the jam page, use the second line there.
 

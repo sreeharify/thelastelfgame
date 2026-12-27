@@ -138,5 +138,40 @@ G.UI = (() => {
     $('cineTitle').textContent = title; $('cineSub').textContent = sub;
   };
 
-  return { hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, showHud, vignette, blood, cinema };
+  // the stars slam down one at a time, then the country you have just opened is unveiled
+  let awards = [];
+  function award(stars, unlock, still) {
+    awards.forEach(clearTimeout); awards = [];
+    document.querySelectorAll('.unlock').forEach(e => e.remove());
+    const list = [...document.querySelectorAll('.bigstars span')];
+    if (still) { list.slice(0, stars).forEach(s => s.classList.add('on', 'still')); return; }
+    const later = (ms, fn) => awards.push(setTimeout(fn, ms));
+    for (let i = 0; i < stars; i++) later(500 + i * 620, () => {
+      const s = list[i];
+      if (!s.isConnected) return;
+      s.classList.add('on'); G.Audio.play('star');
+      for (let k = 0; k < 14; k++) {
+        const bit = document.createElement('i'), a = k / 14 * Math.PI * 2, d = 50 + Math.random() * 50;
+        bit.style.setProperty('--x', Math.cos(a) * d + 'px'); bit.style.setProperty('--y', Math.sin(a) * d + 'px');
+        s.appendChild(bit); setTimeout(() => bit.remove(), 800);
+      }
+      const card = document.querySelector('.card');
+      card.classList.remove('jolt'); void card.offsetWidth; card.classList.add('jolt');
+    });
+    if (!unlock) return;
+    later(900 + stars * 620, () => {
+      if (!list[0] || !list[0].isConnected) return;
+      const el = document.createElement('div');
+      el.className = 'unlock';
+      el.innerHTML = `<h2>NEW COUNTRY UNLOCKED</h2><div class="tile"><div class="art" style="background-image:${unlock.image.replace(/"/g, '&quot;')}"></div><div class="lockIcon">🔒</div></div><h3>${unlock.name}</h3><p>${unlock.blurb}</p><small>click to continue</small>`;
+      document.body.appendChild(el);
+      G.Audio.play('wave_clear');
+      later(1100, () => G.Audio.play('star'));
+      const close = () => el.remove();
+      later(600, () => el.onpointerdown = e => { e.stopPropagation(); close(); });
+      later(5200, close);
+    });
+  }
+
+  return { award, hud, popup, banner, toast, gesture, boss, santaArrow, screen, hideScreen, isOpen, menu, reticle, showHud, vignette, blood, cinema };
 })();

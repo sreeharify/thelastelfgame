@@ -41,6 +41,12 @@ G.Cine = (() => {
     t += dt; total += dt;
     In.take('confirm');                          // every film plays to the end
     s.frame(t, Math.min(1, t / s.time), dt, want);
+    const rider = G.Turret.car.userData.driver;
+    if (rider.visible) {
+      M.emote(rider, dt);
+      rider.position.y = 0.85 + (rider.userData.bounce || 0);
+      rider.rotation.y = rider.userData.twist || 0;
+    }
     if (t < s.time) return;
     if (s.exit) s.exit();
     t = 0;
